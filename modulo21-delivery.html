@@ -1130,6 +1130,31 @@
       if (button) { button.disabled = true; button.textContent = 'Criando rota...'; }
       try {
         const routeResult = await ensureCourierRoute(courier,eligible.map(order => String(order.id)));
+
+        // Criar/atualizar as paradas da rota não altera, por si só, o status do pedido KDS.
+        // Sincronize explicitamente o status para que Pedidos mostre "Em rota".
+        const statusResults = await Promise.all(eligible.map(order =>
+          syncKdsPatch(order.id, {
+            status: 'delivering',
+            courier: courier.name,
+            courier_member_id: courier.authUserId
+          })
+        ));
+        const failedStatus = statusResults.find(result => result && result.error);
+        if (failedStatus) throw failedStatus.error;
+        const latestOrders = readLocalKdsOrders();
+        const eligibleIds = new Set(eligible.map(order => String(order.id)));
+        latestOrders.forEach(order => {
+          if (eligibleIds.has(String(order.id))) {
+            order.status = 'delivering';
+            order.courier = courier.name;
+            order.courier_member_id = courier.authUserId;
+          }
+        });
+        saveLocalKdsOrders(latestOrders);
+        renderActiveDeliveryOrders(latestOrders, true);
+        renderDispatchReadyOrders();
+
         const resultHost = document.getElementById('routeCodeResults');
         const paymentPendingCount = routeResult.paymentPending ? routeResult.paymentPending.length : 0;
         const locationOrDistanceLabel = dispatchCourierPaymentMode === 'per_km' ? 'distância' : 'localização';
@@ -1151,8 +1176,9 @@
             : paymentPendingCount
               ? 'As distâncias foram registradas, mas ' + paymentPendingCount + ' remuneração(ões) precisam de uma faixa correspondente. A rota não poderá ser iniciada até o ajuste.'
               : 'A rota foi criada e as remunerações e, quando aplicável, as distâncias reais foram calculadas automaticamente.','🛵');
-        await loadDispatchRoutes();
-        await loadActiveOrders();
+        // Atualiza a lista de rotas em segundo plano; o status dos pedidos já foi salvo.
+        void loadDispatchRoutes();
+        void loadActiveOrders();
       } catch (error) {
         if (button) { button.disabled = false; button.textContent = 'Tentar criar rota novamente'; }
         showNoticeModal('Não foi possível criar a rota',error.message || 'O servidor recusou a atribuição.','⚠️');
@@ -1398,17 +1424,29 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
       if (dispatchRoutesFetchInFlight || !window.VortexDelivery?.fetchDispatchRoutes) return;
       dispatchRoutesFetchInFlight = true;
       try {
-        const [result,courierResult,rulesResult] = await Promise.all([
-          window.VortexDelivery.fetchDispatchRoutes(),
+        // A lista de rotas é a informação principal: carregue e renderize primeiro.
+        // Falha em presença de motoboys ou regras financeiras não pode esconder rotas.
+        const result = await window.VortexDelivery.fetchDispatchRoutes();
+        if (result.error) throw result.error;
+        dispatchRoutesCache = Array.isArray(result.data) ? result.data : [];
+        renderDispatchReadyOrders();
+
+        const [courierSettled, rulesSettled] = await Promise.allSettled([
           window.VortexDelivery.fetchDispatchCouriers(),
           window.VortexDelivery.getPaymentRules()
         ]);
-        if (result.error) throw result.error;
-        if (courierResult.error) throw courierResult.error;
-        if (rulesResult.error) throw rulesResult.error;
-        dispatchCourierPaymentMode = rulesResult.data?.mode || 'per_km';
-        dispatchRoutesCache = Array.isArray(result.data) ? result.data : [];
-        renderDispatchReadyOrders();
+        const courierResult = courierSettled.status === 'fulfilled' ? courierSettled.value : { data: [], error: courierSettled.reason };
+        const rulesResult = rulesSettled.status === 'fulfilled' ? rulesSettled.value : { data: null, error: rulesSettled.reason };
+        if (!courierResult.error && Array.isArray(courierResult.data)) {
+          // mantém os dados de equipe disponíveis mesmo se as regras estiverem temporariamente indisponíveis
+        } else {
+          console.warn('Vortex Delivery: não foi possível atualizar a disponibilidade dos motoboys.', courierResult.error);
+        }
+        if (!rulesResult.error && rulesResult.data) {
+          dispatchCourierPaymentMode = rulesResult.data.mode || 'per_km';
+        } else {
+          console.warn('Vortex Delivery: não foi possível atualizar as regras de remuneração.', rulesResult.error);
+        }
         const courierHost = document.getElementById('dispatchCouriersList');
         const dispatchCouriers = Array.isArray(courierResult.data) ? courierResult.data : [];
         if (courierHost) courierHost.innerHTML = dispatchCouriers.length ? dispatchCouriers.map(courier => {
@@ -2628,6 +2666,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
       const localOrders = isDeliveryAccount ? [] : readLocalKdsOrders();
       if (isDeliveryAccount) localStorage.setItem('vortex_kds_orders', '[]');
       renderActiveDeliveryOrders(localOrders);
+      renderDispatchReadyOrders();
       const supabase = getDeliverySupabaseClient();
       if (options.skipRemote || !supabase || deliveryOrdersFetchInFlight) return;
 
@@ -2692,6 +2731,9 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         const merged = Array.from(mergedMap.values());
         localStorage.setItem('vortex_kds_orders', JSON.stringify(merged));
         renderActiveDeliveryOrders(merged);
+        // A fila de despacho usa o mesmo conjunto sincronizado da cozinha.
+        // Atualize-a aqui, sem esperar a consulta mais lenta das rotas/equipe.
+        renderDispatchReadyOrders();
       } catch (error) {
         console.warn('Falha ao atualizar pedidos do Delivery na nuvem (mantendo dados locais).', error);
       } finally {
@@ -2717,27 +2759,30 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
       try {
         // Atualiza o vínculo no momento do despacho; não depende de ter aberto o
         // módulo Equipe neste navegador nem de um cache antigo do documento couriers.
-        const cloudStaff = await refreshDeliveryTeamLinks();
         const selectedName = String(selectedCourier || '').trim().toLowerCase();
-        const staffCourier = cloudStaff.find(member =>
-          (member.status || 'ativo') === 'ativo' &&
-          String(member.role || '').toLowerCase().includes('entregador') &&
-          String(member.name || member.nome || '').trim().toLowerCase() === selectedName
-        );
+        // Primeiro usa o cadastro já carregado; só consulta a equipe se faltar o vínculo.
         let courierRecord = getUnifiedCouriers().find(item =>
           String(item.name || '').trim().toLowerCase() === selectedName
         );
-        if (staffCourier && !staffCourier.authUserId) {
-          throw new Error('O cadastro deste entregador ainda não está vinculado a uma conta individual ativa. Confira o convite e o vínculo na Equipe antes de despachar.');
-        }
-        if (staffCourier && staffCourier.authUserId) {
-          courierRecord = {
-            ...(courierRecord || {}),
-            id: (courierRecord && courierRecord.id) || staffCourier.id,
-            name: (courierRecord && courierRecord.name) || staffCourier.name || staffCourier.nome,
-            phone: (courierRecord && courierRecord.phone) || staffCourier.phone || staffCourier.telefone || '',
-            authUserId: staffCourier.authUserId
-          };
+        let cloudStaff = [];
+        if (!courierRecord?.authUserId) {
+          cloudStaff = await refreshDeliveryTeamLinks();
+          const staffCourier = cloudStaff.find(member =>
+            (member.status || 'ativo') === 'ativo' &&
+            String(member.role || '').toLowerCase().includes('entregador') &&
+            String(member.name || member.nome || '').trim().toLowerCase() === selectedName
+          );
+          if (staffCourier?.authUserId) {
+            courierRecord = {
+              ...(courierRecord || {}),
+              id: (courierRecord && courierRecord.id) || staffCourier.id,
+              name: (courierRecord && courierRecord.name) || staffCourier.name || staffCourier.nome,
+              phone: (courierRecord && courierRecord.phone) || staffCourier.phone || staffCourier.telefone || '',
+              authUserId: staffCourier.authUserId
+            };
+          } else if (staffCourier && !staffCourier.authUserId) {
+            throw new Error('O cadastro deste entregador ainda não está vinculado a uma conta individual ativa. Confira o convite e o vínculo na Equipe antes de despachar.');
+          }
         }
         if (courierRecord && courierRecord.authUserId) {
           // Primeiro garante a rota no servidor: o painel do motoboy consulta rotas,

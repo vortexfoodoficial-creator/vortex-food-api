@@ -844,6 +844,11 @@
 
       let optimizationResult;
       let optimizationFallbackMessage = '';
+      const optimizeButton = document.querySelector('button[onclick="runSmartRouteOptimization()"]');
+      if (optimizeButton) {
+        optimizeButton.disabled = true;
+        optimizeButton.textContent = '⏳ Otimizando sequência...';
+      }
       try {
         optimizationResult = await window.VortexDelivery.optimizeRoute(readyOrders.map(order => String(order.id)));
         if (optimizationResult.error) throw optimizationResult.error;
@@ -859,6 +864,11 @@
         optimizationResult = {
           data: { success: true, optimized_order_ids: readyOrders.map(order => String(order.id)) }
         };
+      } finally {
+        if (optimizeButton) {
+          optimizeButton.disabled = false;
+          optimizeButton.textContent = '🚀 Sugerir Rotas Otimizadas';
+        }
       }
 
       const ordersById = new Map(readyOrders.map(order => [String(order.id), order]));
@@ -2623,13 +2633,20 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
 
       deliveryOrdersFetchInFlight = true;
       try {
-        const { data, error } = await supabase.rpc('rpc_get_kds_orders');
+        // Pedidos e situação financeira são independentes: consultar em paralelo
+        // evita deixar a lista esperando uma segunda chamada à nuvem.
+        const [ordersResult, paymentResult] = await Promise.all([
+          supabase.rpc('rpc_get_kds_orders'),
+          (!isDeliveryAccount && window.VortexDelivery?.fetchPaymentStatuses)
+            ? window.VortexDelivery.fetchPaymentStatuses()
+            : Promise.resolve(null)
+        ]);
+        const { data, error } = ordersResult;
         if (error) throw error;
         if (!Array.isArray(data)) return;
-        let paymentStatusByOrder = {};
-        if (!isDeliveryAccount && window.VortexDelivery?.fetchPaymentStatuses) {
-          const paymentResult = await window.VortexDelivery.fetchPaymentStatuses();
-          if (!paymentResult.error && Array.isArray(paymentResult.data)) paymentResult.data.forEach(item => { paymentStatusByOrder[String(item.order_id)] = item; });
+        const paymentStatusByOrder = {};
+        if (paymentResult && !paymentResult.error && Array.isArray(paymentResult.data)) {
+          paymentResult.data.forEach(item => { paymentStatusByOrder[String(item.order_id)] = item; });
         }
 
         if (isDeliveryAccount) {
@@ -2736,9 +2753,10 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
           saveLocalKdsOrders(kdsOrders);
           recordCourierHistory(order);
           renderActiveDeliveryOrders(kdsOrders, true);
-          await loadDispatchRoutes();
           const visibleNum = getVisibleDeliveryOrderNumber(order);
           showNoticeModal('Pedido enviado ao Motoboy!', `O pedido #${visibleNum} foi incluído na rota de ${courierRecord.name}. Ele já pode visualizar o pedido no painel e iniciar a rota quando estiver pronto.`, '🚀');
+          // A confirmação não espera a atualização secundária da central de rotas.
+          void loadDispatchRoutes();
           return;
         }
 
@@ -2889,11 +2907,13 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
       loadActiveOrders();
     }, 6000);
 
-    window.onload = async function() {
-      await loadStoreSettings();
+    window.onload = function() {
+      // A interface e os pedidos locais aparecem sem esperar o carregamento dos cadastros.
       renderCatalog();
       loadActiveOrders();
-      await loadDispatchRoutes();
+      loadDispatchRoutes();
+      // Equipe/configurações são sincronizadas em paralelo, sem bloquear a tela inicial.
+      loadStoreSettings();
       window.setInterval(loadDispatchRoutes,15000);
     };
   </script>

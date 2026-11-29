@@ -568,8 +568,6 @@
     }
 
     function renderKds() {
-      loadStoreSettings();
-
       const todayDateStr = getLocalDateStr(new Date());
       let orders = [];
       try {
@@ -730,14 +728,23 @@
       container.innerHTML = cardsHtml;
     }
 
+    const kdsStatusUpdatesInFlight = new Set();
+
     async function updateOrderStatus(id, newStatus) {
       if (!window.VORTEX_AUTH_CONTEXT?.permissions?.includes('kds.update_status')) {
         showNoticeModal('Acesso restrito', 'Seu perfil pode visualizar a fila, mas não pode alterar o preparo dos pedidos.', '🔒');
         return;
       }
+      const orderKey = String(id);
+      if (kdsStatusUpdatesInFlight.has(orderKey)) return;
+      kdsStatusUpdatesInFlight.add(orderKey);
+
       let orders = JSON.parse(localStorage.getItem('vortex_kds_orders')) || [];
-      let order = orders.find(o => String(o.id) === String(id));
-      if (!order) return;
+      let order = orders.find(o => String(o.id) === orderKey);
+      if (!order) {
+        kdsStatusUpdatesInFlight.delete(orderKey);
+        return;
+      }
       const previousStatus = order.status;
       try {
         if (typeof dbUpdateKdsOrder !== 'function') throw new Error('Rotina central de atualização do KDS não disponível.');
@@ -748,19 +755,27 @@
         localStorage.setItem('vortex_kds_orders', JSON.stringify(orders));
         renderKds();
 
-        let stockWarning = '';
+        // A confirmação visual aparece assim que o Supabase confirma a mudança.
+        // A baixa de estoque continua sendo executada, mas não segura o retorno ao operador.
+        const visibleDisplayId = order.displayId || id;
+        showNoticeModal('Atualização do Pedido',
+          `Pedido #${visibleDisplayId} atualizado e confirmado na nuvem.`, '👨‍🍳');
+
         if (typeof processStockConsumptionForOrder === 'function' && newStatus === 'preparing') {
-          const stockResult = await processStockConsumptionForOrder(order);
-          if (stockResult && stockResult.success === false && !stockResult.skipped) {
-            stockWarning = ' A baixa automática do estoque não foi confirmada: ' +
-              (stockResult.error && stockResult.error.message ? stockResult.error.message : 'Falha não identificada');
+          try {
+            const stockResult = await processStockConsumptionForOrder(order);
+            if (stockResult && stockResult.success === false && !stockResult.skipped) {
+              const detail = stockResult.error?.message || 'Falha não identificada';
+              showNoticeModal('Atenção no Estoque',
+                `O pedido #${visibleDisplayId} foi atualizado, mas a baixa automática do estoque não foi confirmada: ${detail}`,
+                '⚠️');
+            }
+          } catch (stockError) {
+            showNoticeModal('Atenção no Estoque',
+              `O pedido #${visibleDisplayId} foi atualizado, mas ocorreu um erro na baixa automática: ${stockError.message || 'Falha não identificada'}`,
+              '⚠️');
           }
         }
-
-        const visibleDisplayId = order.displayId || id;
-        const noticeMsg = `Pedido #${visibleDisplayId} atualizado e confirmado na nuvem.` + stockWarning;
-        showNoticeModal(stockWarning ? 'Atenção no Estoque' : 'Atualização do Pedido',
-          noticeMsg, stockWarning ? '⚠️' : '👨‍🍳');
       } catch (error) {
         order.status = previousStatus;
         localStorage.setItem('vortex_kds_orders', JSON.stringify(orders));
@@ -768,6 +783,8 @@
         showNoticeModal('Alteração não autorizada ou não sincronizada',
           error.message || 'O banco não confirmou a mudança. O pedido foi mantido no status anterior.',
           '🔒');
+      } finally {
+        kdsStatusUpdatesInFlight.delete(orderKey);
       }
     }
 
@@ -1404,6 +1421,8 @@
 
     window.onload = function() {
       renderKds();
+      // Busca as configurações uma única vez; renderizações/polls não fazem RPC de settings.
+      loadStoreSettings();
       refreshKdsData();
     };
   </script>

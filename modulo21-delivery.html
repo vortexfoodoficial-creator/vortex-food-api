@@ -281,7 +281,7 @@
       <div id="dispatchRoutesSummary" style="font-size:.82rem;color:var(--text-muted);margin-bottom:12px;">Carregando rotas...</div>
       <div style="font-size:.82rem;font-weight:800;margin:12px 0 8px;">Disponibilidade da equipe</div>
       <div id="dispatchCouriersList" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;"><span style="font-size:.78rem;color:var(--text-muted);">Carregando motoboys...</span></div>
-      <div style="font-size:.82rem;font-weight:800;margin:12px 0 8px;">Rotas e entregas</div>
+      <div style="font-size:.82rem;font-weight:800;margin:12px 0 8px;">Rotas em andamento e entregas recentes</div>
       <div id="dispatchRoutesList" class="dispatch-routes-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px;max-height:560px;overflow-y:auto;overscroll-behavior:contain;padding-right:4px;">
         <div style="padding:14px;border:1px dashed var(--border);border-radius:10px;color:var(--text-muted);">Aguardando dados do servidor...</div>
       </div>
@@ -1844,6 +1844,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         saveLocalKdsOrders(kdsOrders);
         closeEditCourierModal();
         renderActiveDeliveryOrders(kdsOrders, true);
+        renderDispatchReadyOrders();
         const visibleNum = getVisibleDeliveryOrderNumber(order);
         showNoticeModal('Motoboy atualizado', newCourier
           ? 'O pedido #' + visibleNum + ' foi atribuído a ' + newCourier + '. Ele aparecerá no painel após a criação/despacho da rota.'
@@ -2798,6 +2799,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
           saveLocalKdsOrders(kdsOrders);
           recordCourierHistory(order);
           renderActiveDeliveryOrders(kdsOrders, true);
+          renderDispatchReadyOrders();
           const visibleNum = getVisibleDeliveryOrderNumber(order);
           showNoticeModal('Pedido enviado ao Motoboy!', `O pedido #${visibleNum} foi incluído na rota de ${courierRecord.name}. Ele já pode visualizar o pedido no painel e iniciar a rota quando estiver pronto.`, '🚀');
           // A confirmação não espera a atualização secundária da central de rotas.

@@ -360,7 +360,7 @@ BEGIN
 
   v_customer := COALESCE(v_sale->>'client', v_order->>'client', '');
   v_phone := regexp_replace(
-    substring(v_customer from '\(([^()]*)\)$'),
+    COALESCE(v_sale->>'customer_phone', v_sale->>'customerPhone', v_order->>'customer_phone', v_order->>'customerPhone', ''),
     '\D', '', 'g'
   );
   v_subtotal := COALESCE(NULLIF(v_sale->>'subtotal', '')::numeric, 0);

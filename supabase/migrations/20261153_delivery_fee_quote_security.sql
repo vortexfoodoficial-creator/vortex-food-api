@@ -104,24 +104,24 @@ BEGIN
       RAISE EXCEPTION 'Este pedido já foi cancelado. Atualize a tela antes de criar outro.';
     END IF;
 
-    IF v_existing_sale.client IS DISTINCT FROM COALESCE(p_sale->>'client', '')
-       OR v_existing_sale.channel IS DISTINCT FROM COALESCE(p_sale->>'channel', '')
-       OR v_existing_sale.pay_method IS DISTINCT FROM COALESCE(p_sale->>'pay_method', p_sale->>'payment', '')
+    IF v_existing_sale.client IS DISTINCT FROM left(COALESCE(p_sale->>'client', ''), 180)
+       OR v_existing_sale.channel IS DISTINCT FROM left(COALESCE(p_sale->>'channel', ''), 80)
+       OR v_existing_sale.pay_method IS DISTINCT FROM left(COALESCE(p_sale->>'pay_method', p_sale->>'payment', ''), 80)
        OR v_existing_sale.date IS DISTINCT FROM COALESCE(NULLIF(p_sale->>'date', '')::date, current_date)
        OR v_existing_sale.time IS DISTINCT FROM COALESCE(p_sale->>'time', '')
        OR v_existing_sale.items IS DISTINCT FROM COALESCE(p_sale->'items', '[]'::jsonb)
        OR v_existing_sale.coupon_code IS DISTINCT FROM NULLIF(upper(btrim(COALESCE(p_coupon_code, ''))), '')
-       OR v_existing_order.client IS DISTINCT FROM COALESCE(p_order->>'client', '')
-       OR v_existing_order.origin IS DISTINCT FROM COALESCE(p_order->>'origin', '')
-       OR v_existing_order.address IS DISTINCT FROM COALESCE(p_order->>'address', '')
-       OR v_existing_order.payment IS DISTINCT FROM COALESCE(p_order->>'payment', p_order->>'payMethod', '')
+       OR v_existing_order.client IS DISTINCT FROM left(COALESCE(p_order->>'client', ''), 180)
+       OR v_existing_order.origin IS DISTINCT FROM left(COALESCE(p_order->>'origin', ''), 80)
+       OR v_existing_order.address IS DISTINCT FROM left(COALESCE(p_order->>'address', ''), 500)
+       OR v_existing_order.payment IS DISTINCT FROM left(COALESCE(p_order->>'payment', p_order->>'payMethod', ''), 80)
        OR v_existing_order.cashgiven IS DISTINCT FROM COALESCE(
          NULLIF(COALESCE(p_order->>'cashGiven', p_order->>'cashgiven'), '')::numeric, 0
        )
        OR v_existing_order.date IS DISTINCT FROM COALESCE(NULLIF(p_order->>'date', '')::date, current_date)
-       OR v_existing_order.time IS DISTINCT FROM COALESCE(p_order->>'time', '')
+       OR v_existing_order.time IS DISTINCT FROM left(COALESCE(p_order->>'time', ''), 20)
        OR v_existing_order.items IS DISTINCT FROM COALESCE(p_order->'items', '[]'::jsonb)
-       OR v_existing_order.observation IS DISTINCT FROM COALESCE(p_order->>'observation', '') THEN
+       OR v_existing_order.observation IS DISTINCT FROM left(COALESCE(p_order->>'observation', ''), 2000) THEN
       RAISE EXCEPTION 'Este identificador já pertence a outro pedido. O registro existente foi preservado.';
     END IF;
 

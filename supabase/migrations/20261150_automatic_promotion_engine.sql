@@ -541,10 +541,6 @@ BEGIN
     RAISE EXCEPTION 'Pedido não encontrado para concluir a aplicação do benefício.';
   END IF;
 
-  UPDATE public.vortex_sales_history
-  SET customer_phone = regexp_replace(COALESCE(p_client_phone, ''), '\D', '', 'g')
-  WHERE store_id = p_store_id AND id = v_order_id;
-
   IF COALESCE((v_base_result->>'duplicate')::boolean, false) THEN
     IF v_code <> '' THEN
       IF upper(COALESCE(v_sale.coupon_code, '')) <> v_code
@@ -571,6 +567,10 @@ BEGIN
       'promotion_id', v_sale.promotion_id, 'promotion_name', v_sale.promotion_name
     );
   END IF;
+
+  UPDATE public.vortex_sales_history
+  SET customer_phone = regexp_replace(COALESCE(p_client_phone, ''), '\D', '', 'g')
+  WHERE store_id = p_store_id AND id = v_order_id;
 
   IF v_code <> '' THEN
     v_quote := public.vortex_calculate_delivery_coupon(

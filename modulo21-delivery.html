@@ -2943,6 +2943,8 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         }
         newSaleRecord.couponCode = atomicResult.data.coupon_code || null;
         newOrder.couponCode = atomicResult.data.coupon_code || null;
+        newSaleRecord.couponType = atomicResult.data.coupon_type || null;
+        newOrder.couponType = atomicResult.data.coupon_type || null;
         newSaleRecord.promotionId = atomicResult.data.promotion_id || null;
         newOrder.promotionId = atomicResult.data.promotion_id || null;
         newSaleRecord.promotionName = atomicResult.data.promotion_name || null;

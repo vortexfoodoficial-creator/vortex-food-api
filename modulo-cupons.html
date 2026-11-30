@@ -547,14 +547,20 @@
 
       const requiresValue = !['free_delivery','free_product'].includes(type);
       if (!code || (requiresValue && value <= 0) ||
-          (['product_discount','free_product'].includes(type) && !productId && !freeProductId) ||
+          (type === 'product_discount' && !productId) ||
+          (type === 'free_product' && !freeProductId) ||
           (type === 'bogo' && (!productId || !freeProductId))) {
         showNoticeModal('Atenção', 'Confira o código, o valor e os produtos exigidos pelo tipo de benefício.', '⚠️');
         return;
       }
 
       let coupons = getCoupons();
+      const previousCoupons = JSON.stringify(coupons);
       const id = document.getElementById('editCouponId').value;
+      if (coupons.some(item => item.code === code && String(item.id) !== String(id))) {
+        showNoticeModal('Erro', 'Já existe um cupom com este código.', '⚠️');
+        return;
+      }
 
       if (id) {
         let c = coupons.find(item => String(item.id) === String(id));
@@ -591,11 +597,15 @@
       }
 
       localStorage.setItem('vortex_coupons_catalog', JSON.stringify(coupons));
-      await syncCouponsToCloud();
-
-      closeCouponModal();
-      renderCoupons();
-      showNoticeModal('Cupom Salvo!', 'As alterações do cupom foram salvas e sincronizadas na nuvem.', '🏷️');
+      try {
+        await syncCouponsToCloud();
+        closeCouponModal();
+        await renderCoupons();
+        showNoticeModal('Cupom Salvo!', 'As alterações do cupom foram salvas e sincronizadas na nuvem.', '🏷️');
+      } catch (error) {
+        localStorage.setItem('vortex_coupons_catalog', previousCoupons);
+        showNoticeModal('Falha na sincronização', error.message || 'O cupom não foi confirmado na nuvem. Nenhuma alteração local foi mantida.', '⚠️');
+      }
     }
 
     function editCoupon(id) {
@@ -627,22 +637,21 @@
 
     async function toggleCouponStatus(id) {
       let coupons = getCoupons();
+      const previous = JSON.stringify(coupons);
       let c = coupons.find(item => String(item.id) === String(id));
-      if (c) {
-        c.status = c.status === 'active' ? 'inactive' : 'active';
-        localStorage.setItem('vortex_coupons_catalog', JSON.stringify(coupons));
-        await syncCouponsToCloud();
-        renderCoupons();
-      }
+      if (!c) return;
+      c.status = c.status === 'active' ? 'inactive' : 'active';
+      localStorage.setItem('vortex_coupons_catalog', JSON.stringify(coupons));
+      try { await syncCouponsToCloud(); await renderCoupons(); }
+      catch (error) { localStorage.setItem('vortex_coupons_catalog', previous); showNoticeModal('Falha na sincronização', error.message || 'Não foi possível atualizar o cupom.', '⚠️'); }
     }
 
     async function deleteCoupon(id) {
-      let coupons = getCoupons();
-      coupons = coupons.filter(c => String(c.id) !== String(id));
+      const previous = JSON.stringify(getCoupons());
+      let coupons = JSON.parse(previous).filter(c => String(c.id) !== String(id));
       localStorage.setItem('vortex_coupons_catalog', JSON.stringify(coupons));
-      await syncCouponsToCloud();
-      renderCoupons();
-      showNoticeModal('Removido', 'Cupom de desconto excluído.', '🗑️');
+      try { await syncCouponsToCloud(); await renderCoupons(); showNoticeModal('Removido', 'Cupom de desconto excluído.', '🗑️'); }
+      catch (error) { localStorage.setItem('vortex_coupons_catalog', previous); showNoticeModal('Falha na sincronização', error.message || 'Não foi possível excluir o cupom.', '⚠️'); }
     }
 
     let automaticPromotions = [];

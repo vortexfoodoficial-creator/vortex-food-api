@@ -236,14 +236,14 @@
       <div class="search-filter-bar">
         <input type="text" id="couponSearchInput" class="search-input" placeholder="🔍 Buscar por código do cupom..." oninput="renderCoupons()">
       </div>
-      <p style="font-size:.78rem;color:var(--warning);margin:0 0 12px;">Cupons são validados no servidor nos pedidos manuais e no cardápio digital. Atenção: entrega grátis ainda não está disponível no cardápio digital, pois esse fluxo não calcula a taxa de entrega.</p>
+      <p style="font-size:.78rem;color:var(--warning);margin:0 0 12px;">Cupons são validados no servidor nos pedidos manuais e no cardápio digital. Atenção: descontos na taxa de entrega (parciais ou grátis) ainda não estão disponíveis no cardápio digital, pois esse fluxo não calcula a taxa.</p>
 
       <div class="coupons-grid" id="couponsContainer"></div>
     </div>
     <div class="card-box" style="margin-top:18px;">
       <div class="card-title"><span>⚡ Promoções Automáticas</span><button class="btn-action btn-action-primary" style="width:auto;padding:8px 14px;" onclick="openPromotionModal()">➕ Nova Promoção</button></div>
       <p style="color:var(--text-muted);font-size:.82rem;margin:0 0 12px;">Configure regras de primeira compra, aniversário, horário, pedido mínimo, fidelidade e canal. As regras ficam salvas por estabelecimento.</p>
-      <p style="font-size:.78rem;color:var(--warning);margin:0 0 12px;">Promoções são avaliadas no servidor no delivery manual e no cardápio digital. Retirada, PDV e mesas ainda não usam este motor. Se várias forem elegíveis, aplica-se a de maior economia; cupons digitados têm prioridade e não acumulam. Entrega grátis ainda não está disponível no cardápio digital, pois esse fluxo não calcula a taxa de entrega.</p>
+      <p style="font-size:.78rem;color:var(--warning);margin:0 0 12px;">Promoções são avaliadas no servidor no delivery manual e no cardápio digital. Retirada, PDV e mesas ainda não usam este motor. Se várias forem elegíveis, aplica-se a de maior economia; cupons digitados têm prioridade e não acumulam. Descontos na taxa de entrega ainda não estão disponíveis no cardápio digital, pois esse fluxo não calcula a taxa.</p>
       <div class="coupons-grid" id="promotionsContainer"></div>
     </div>
   </main>

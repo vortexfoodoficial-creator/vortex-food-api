@@ -2980,7 +2980,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
       };
       const salesHistory = JSON.parse(localStorage.getItem('vortex_sales_history') || '[]');
       const existingSaleIndex = salesHistory.findIndex(item => String(item.id) === String(technicalId));
-      if (existingSaleIndex >= 0) salesHistory[existingSaleIndex] = { ...salesHistory[existingSaleIndex], ...newSaleRecord };
+      if (existingSaleIndex >= 0) salesHistory[existingSaleIndex] = { ...newSaleRecord, ...salesHistory[existingSaleIndex] };
       else salesHistory.unshift(newSaleRecord);
       localStorage.setItem('vortex_sales_history', JSON.stringify(salesHistory));
 
@@ -3017,7 +3017,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
 
       const kdsOrders = readLocalKdsOrders();
       const existingKdsIndex = kdsOrders.findIndex(item => String(item.id) === String(technicalId));
-      if (existingKdsIndex >= 0) kdsOrders[existingKdsIndex] = { ...kdsOrders[existingKdsIndex], ...newOrder };
+      if (existingKdsIndex >= 0) kdsOrders[existingKdsIndex] = { ...newOrder, ...kdsOrders[existingKdsIndex] };
       else kdsOrders.unshift(newOrder);
       saveLocalKdsOrders(kdsOrders);
 
@@ -3052,6 +3052,8 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         newOrder.cloudSyncPending = false;
         newSaleRecord.syncError = null;
         newOrder.syncError = null;
+        if (atomicResult.data.sale_status) newSaleRecord.status = atomicResult.data.sale_status;
+        if (atomicResult.data.order_status) newOrder.status = atomicResult.data.order_status;
         const finalFinancials = atomicResult.data.financials || {};
         if (Number.isFinite(Number(finalFinancials.total))) {
           newSaleRecord.total = Number(finalFinancials.total);

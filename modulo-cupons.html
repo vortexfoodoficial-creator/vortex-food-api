@@ -470,13 +470,15 @@
       const label = document.getElementById('couponValueLabel');
       const wrapper = document.getElementById('couponValueWrapper');
       const symbol = document.getElementById('couponValueSymbol');
-
       const noValue = ['free_delivery','free_product'].includes(type);
       const percent = ['percent','product_discount'].includes(type);
       label.innerText = noValue ? 'Este benefício não exige valor' : (percent ? 'Valor (%): *' : 'Valor (R$): *');
       wrapper.style.display = noValue ? 'none' : 'flex';
       wrapper.className = percent ? 'input-suffix-wrapper' : 'input-prefix-wrapper';
-      symbol.innerText = percent ? '%' : 'R
+      symbol.innerText = percent ? '%' : ('R' + '$');
+      symbol.style.right = percent ? '12px' : 'auto';
+      symbol.style.left = percent ? 'auto' : '10px';
+      document.getElementById('couponValue').required = !noValue;
     }
 
     function maskCurrencyInput(input) {

@@ -1,0 +1,56 @@
+-- VORTEX FUSION
+-- Preserva o histórico de resgates, mas devolve a utilização disponível
+-- quando a venda é cancelada/revertida.
+-- NÃO executar até receber a confirmação de que o pacote de migrações está pronto.
+
+BEGIN;
+
+ALTER TABLE public.vortex_discount_redemptions
+  ADD COLUMN IF NOT EXISTS reversed_at timestamptz;
+
+CREATE OR REPLACE FUNCTION public.vortex_sync_discount_redemption_reversal()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+BEGIN
+  IF lower(COALESCE(NEW.status, '')) IN ('cancelled', 'canceled')
+     OR lower(COALESCE(NEW.financial_status, '')) = 'reversed' THEN
+    UPDATE public.vortex_discount_redemptions
+    SET reversed_at = COALESCE(reversed_at, now())
+    WHERE store_id = NEW.store_id
+      AND order_id = NEW.id
+      AND reversed_at IS NULL;
+  ELSIF lower(COALESCE(OLD.status, '')) IN ('cancelled', 'canceled')
+     OR lower(COALESCE(OLD.financial_status, '')) = 'reversed' THEN
+    UPDATE public.vortex_discount_redemptions
+    SET reversed_at = NULL
+    WHERE store_id = NEW.store_id
+      AND order_id = NEW.id
+      AND reversed_at IS NOT NULL;
+  END IF;
+
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS vortex_discount_redemptions_reversal_sync
+  ON public.vortex_sales_history;
+
+CREATE TRIGGER vortex_discount_redemptions_reversal_sync
+AFTER UPDATE OF status, financial_status
+ON public.vortex_sales_history
+FOR EACH ROW
+WHEN (
+  OLD.status IS DISTINCT FROM NEW.status
+  OR OLD.financial_status IS DISTINCT FROM NEW.financial_status
+)
+EXECUTE FUNCTION public.vortex_sync_discount_redemption_reversal();
+
+REVOKE ALL ON FUNCTION public.vortex_sync_discount_redemption_reversal() FROM PUBLIC, anon, authenticated;
+
+COMMENT ON COLUMN public.vortex_discount_redemptions.reversed_at IS
+  'Quando preenchido, o resgate continua no histórico, mas deixa de consumir o limite do cupom.';
+
+COMMIT;

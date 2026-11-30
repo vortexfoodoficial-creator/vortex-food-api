@@ -87,7 +87,7 @@ BEGIN
     RAISE EXCEPTION 'Os identificadores da venda e do pedido precisam ser iguais.';
   END IF;
 
-  v_address := btrim(COALESCE(p_order->>'address', ''));
+  v_address := regexp_replace(btrim(COALESCE(p_order->>'address', '')), '[[:space:]]+', ' ', 'g');
   IF v_address = ''
      OR encode(digest(v_address, 'sha256'), 'hex') IS DISTINCT FROM v_quote.address_hash THEN
     RAISE EXCEPTION 'O endereço mudou depois do cálculo da taxa. Atualize a cotação antes de registrar.';

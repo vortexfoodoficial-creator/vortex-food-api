@@ -618,10 +618,12 @@ Deno.serve(async (req: Request) => {
       settings.uf,
       settings.cep,
     ].filter(Boolean).join(", "));
-    // A localização do cliente é independente da origem. Modos fixo/bairro não
-    // precisam geocodificar o endereço da loja para confirmar um ponto de entrega.
+    const deliveryType = String(settings.deliveryType || "bairro");
+    const courierMode = String(settings.courierPaymentMode || "fixed");
+    const needsDistance = deliveryType === "km" || courierMode === "per_km";
+    // A origem só é obrigatória para cálculos que realmente dependem da distância.
     if (!originRaw && body.action !== "resolve_route_locations" &&
-        !(body.action === "quote_customer_fee" && String(settings.deliveryType || "bairro") !== "km")) {
+        !(body.action === "quote_customer_fee" && !needsDistance)) {
       return respond(422, { error: "Cadastre o endereço completo do estabelecimento nas Configurações do Sistema." });
     }
 
@@ -660,12 +662,11 @@ Deno.serve(async (req: Request) => {
         return found ? parseMoney(found[amountKey]) : null;
       };
 
-      const deliveryType = String(settings.deliveryType || "bairro");
       let distanceKm: number | null = null;
       let destinationLocation: GeocodeLocation | null = null;
-      if (deliveryType === "km") {
+      if (needsDistance) {
         if (!orsApiKey) {
-          return respond(503, { error: "A taxa por KM precisa do segredo OPENROUTESERVICE_API_KEY configurado nas Edge Functions." });
+          return respond(503, { error: "O cálculo por quilometragem precisa do segredo OPENROUTESERVICE_API_KEY configurado nas Edge Functions." });
         }
         const originLocation = await geocode(originRaw, orsApiKey, settings, { role: "store_origin" });
         destinationLocation = await geocode(address, orsApiKey, settings, { role: "customer_destination" });
@@ -709,7 +710,6 @@ Deno.serve(async (req: Request) => {
       const deliveryDiscount = freeBySetting ? deliveryFee : 0;
 
       let courierDue: number | null = null;
-      const courierMode = String(settings.courierPaymentMode || "fixed");
       if (courierMode === "fixed") {
         courierDue = parseMoney(settings.courierPaymentFixedAmount);
       } else if (courierMode === "neighborhood") {

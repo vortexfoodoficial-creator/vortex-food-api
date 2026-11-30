@@ -159,14 +159,38 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $function$
 DECLARE
+  v_row jsonb;
   v_origin text;
+  v_store_id uuid;
+  v_order_id text;
+  v_is_public_delivery boolean := false;
 BEGIN
-  v_origin := COALESCE(to_jsonb(NEW)->>'channel', to_jsonb(NEW)->>'origin', '');
-  IF v_origin ILIKE '%delivery%'
-     AND v_origin NOT ILIKE '%online%'
-     AND current_setting('vortex.delivery_fee_quote_validated', true) IS DISTINCT FROM '1' THEN
-    RAISE EXCEPTION 'Pedidos de delivery manual precisam passar pela validação segura da taxa.';
+  v_row := to_jsonb(NEW);
+  v_origin := COALESCE(v_row->>'channel', v_row->>'origin', '');
+
+  IF v_origin ILIKE '%delivery%' THEN
+    IF v_origin ILIKE '%online%' THEN
+      IF TG_TABLE_NAME = 'vortex_kds_orders' THEN
+        v_is_public_delivery := NULLIF(v_row->>'public_request_id', '') IS NOT NULL;
+      ELSE
+        v_store_id := NULLIF(v_row->>'store_id', '')::uuid;
+        v_order_id := v_row->>'id';
+        SELECT EXISTS (
+          SELECT 1
+          FROM public.vortex_kds_orders AS k
+          WHERE k.store_id = v_store_id
+            AND k.id = v_order_id
+            AND k.public_request_id IS NOT NULL
+        ) INTO v_is_public_delivery;
+      END IF;
+    END IF;
+
+    IF NOT v_is_public_delivery
+       AND current_setting('vortex.delivery_fee_quote_validated', true) IS DISTINCT FROM '1' THEN
+      RAISE EXCEPTION 'Pedidos de delivery precisam passar pelo checkout público ou pela validação segura da taxa.';
+    END IF;
   END IF;
+
   RETURN NEW;
 END;
 $function$;

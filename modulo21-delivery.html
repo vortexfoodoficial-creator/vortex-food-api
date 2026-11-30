@@ -828,7 +828,11 @@
             distanceKm: data.distance_km == null ? null : Number(data.distance_km),
             message: data.message || 'Taxa não configurada para esta localização.'
           };
-          if (host) host.textContent = deliveryPricing.message + ' Nenhuma taxa será presumida.';
+          if (host) {
+            const courierText = deliveryPricing.courierDue == null ? '' :
+              ' Repasse ao entregador: ' + deliveryPricing.courierDue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) + '.';
+            host.textContent = deliveryPricing.message + ' Nenhuma taxa será presumida.' + courierText;
+          }
           updateDeliveryTotalDisplay();
           return false;
         }
@@ -848,7 +852,9 @@
             ? ' · desconto na entrega: ' + deliveryPricing.deliveryDiscount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
             : '';
           const distanceText = deliveryPricing.distanceKm == null ? '' : ' · distância viária: ' + deliveryPricing.distanceKm.toFixed(2).replace('.', ',') + ' km';
-          host.textContent = (deliveryType === 'combinar' ? 'Taxa combinada: ' : 'Taxa de entrega: ') + feeText + discountText + distanceText;
+          const courierText = deliveryPricing.courierDue == null ? '' :
+            ' · repasse ao entregador: ' + deliveryPricing.courierDue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+          host.textContent = (deliveryType === 'combinar' ? 'Taxa combinada: ' : 'Taxa de entrega: ') + feeText + discountText + distanceText + courierText;
         }
         updateDeliveryTotalDisplay();
         return true;
@@ -2812,7 +2818,11 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         const distanceKm = deliveryPricing.distanceKm;
         deliveryPricing = { status: 'ready', deliveryFee: 0, deliveryDiscount: 0, courierDue, distanceKm, message: 'Pedido registrado sem taxa de entrega por decisão da equipe.' };
         const feeHost = document.getElementById('deliveryFeeSummary');
-        if (feeHost) feeHost.textContent = deliveryPricing.message;
+        if (feeHost) {
+          const courierText = courierDue == null ? '' :
+            ' Repasse ao entregador: ' + courierDue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) + '.';
+          feeHost.textContent = deliveryPricing.message + courierText;
+        }
       }
 
       const couponInput = document.getElementById("deliveryCouponCode");

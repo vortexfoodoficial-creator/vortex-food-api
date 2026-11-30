@@ -761,6 +761,13 @@ Deno.serve(async (req: Request) => {
       }
       const orderById = new Map(orders.map(order => [String(order.id), order]));
       const stopByOrderId = new Map(stops.map((stop: any) => [String(stop.order_id), stop]));
+      let originLocation: GeocodeLocation;
+      try {
+        originLocation = await geocode(originRaw, orsApiKey, settings, { role: "store_origin" });
+      } catch (error) {
+        return respond(422, { error: error instanceof Error ? error.message : "Não foi possível validar a origem do estabelecimento." });
+      }
+
       const resolved: { orderId: string; location: GeocodeLocation }[] = [];
       const results: Record<string, unknown>[] = [];
       for (const orderId of orderIds) {
@@ -785,21 +792,53 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      // Persistir coordenadas não depende de haver uma matriz viária disponível.
-      // Em modos fixo/bairro, o ponto confirmado é suficiente para navegação e início.
-      for (const item of resolved) {
-        const { error: locationSaveError } = await admin.from("vortex_delivery_route_stops")
-          .update({
-            destination_longitude: item.location.coordinates[0],
-            destination_latitude: item.location.coordinates[1],
-            location_precision: item.location.precision,
-            location_source: item.location.source,
-          })
-          .eq("store_id", storeId).eq("route_id", routeId).eq("order_id", item.orderId)
-          .in("status", ["assigned", "in_progress", "occurrence"]);
-        results.push(locationSaveError
-          ? { order_id: item.orderId, success: false, error: "A localização foi encontrada, mas não pôde ser salva na entrega." }
-          : { order_id: item.orderId, success: true, location_precision: item.location.precision, location_source: item.location.source });
+      if (resolved.length) {
+        const matrix = await orsRequest("/openrouteservice/v2/matrix/" + ORS_PROFILE, orsApiKey, {
+          method: "POST",
+          body: JSON.stringify({
+            locations: [originLocation.coordinates, ...resolved.map(item => item.location.coordinates)],
+            sources: ["0"], destinations: resolved.map((_, index) => String(index + 1)),
+            metrics: ["distance"], units: "m", resolve_locations: true,
+          }),
+        });
+        const distances = matrix?.distances?.[0];
+        const resolvedOrigin = matrix?.sources?.[0] || null;
+        const resolvedDestinations = Array.isArray(matrix?.destinations) ? matrix.destinations : [];
+        if (!Array.isArray(distances) || distances.length !== resolved.length) {
+          return respond(502, { error: "O serviço de mapas não confirmou os trajetos dos destinos." });
+        }
+        const originSnapTooFar = Number.isFinite(Number(resolvedOrigin?.snapped_distance)) &&
+          Number(resolvedOrigin.snapped_distance) > 250;
+        for (let index = 0; index < resolved.length; index++) {
+          const item = resolved[index];
+          const meters = distances[index] == null ? NaN : Number(distances[index]);
+          const destinationSnap = resolvedDestinations[index]?.snapped_distance;
+          const destinationSnapTooFar = Number.isFinite(Number(destinationSnap)) && Number(destinationSnap) > 250;
+          if (originSnapTooFar || destinationSnapTooFar || !Number.isFinite(meters) || meters <= 0) {
+            results.push({
+              order_id: item.orderId, success: false,
+              error: "O mapa não encontrou um trajeto viário confiável para este destino. Ajuste o ponto manualmente.",
+            });
+            continue;
+          }
+          const { error: locationSaveError } = await admin.from("vortex_delivery_route_stops")
+            .update({
+              destination_longitude: item.location.coordinates[0],
+              destination_latitude: item.location.coordinates[1],
+              location_precision: item.location.precision,
+              location_source: item.location.source,
+            })
+            .eq("store_id", storeId).eq("route_id", routeId).eq("order_id", item.orderId)
+            .in("status", ["assigned", "in_progress", "occurrence"]);
+          if (locationSaveError) {
+            results.push({ order_id: item.orderId, success: false, error: "Não foi possível salvar a localização desta entrega." });
+            continue;
+          }
+          results.push({
+            order_id: item.orderId, success: true,
+            location_precision: item.location.precision, location_source: item.location.source,
+          });
+        }
       }
       return respond(200, {
         success: results.length === orderIds.length && results.every(item => item.success === true),

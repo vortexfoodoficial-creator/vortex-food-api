@@ -283,9 +283,13 @@
       <div id="dispatchRoutesSummary" style="font-size:.82rem;color:var(--text-muted);margin-bottom:12px;">Carregando rotas...</div>
       <div style="font-size:.82rem;font-weight:800;margin:12px 0 8px;">Disponibilidade da equipe</div>
       <div id="dispatchCouriersList" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;"><span style="font-size:.78rem;color:var(--text-muted);">Carregando motoboys...</span></div>
-      <div style="font-size:.82rem;font-weight:800;margin:12px 0 8px;">Rotas em andamento e entregas recentes</div>
-      <div id="dispatchRoutesList" class="dispatch-routes-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px;max-height:560px;overflow-y:auto;overscroll-behavior:contain;padding-right:4px;">
+      <div style="font-size:.82rem;font-weight:800;margin:12px 0 8px;">Rotas em andamento</div>
+      <div id="dispatchRoutesList" class="dispatch-routes-list" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px;max-height:560px;overflow-y:auto;overscroll-behavior:contain;padding:0 4px 4px 0;">
         <div style="padding:14px;border:1px dashed var(--border);border-radius:10px;color:var(--text-muted);">Aguardando dados do servidor...</div>
+      </div>
+      <div style="font-size:.82rem;font-weight:800;margin:16px 0 8px;">Rotas concluídas hoje</div>
+      <div id="dispatchCompletedRoutesList" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:12px;max-height:300px;overflow-y:auto;overscroll-behavior:contain;padding:0 4px 4px 0;">
+        <div style="padding:12px;border:1px dashed var(--border);border-radius:10px;color:var(--text-muted);">As rotas concluídas aparecerão aqui.</div>
       </div>
       <div style="font-size:.74rem;color:var(--text-muted);margin-top:10px;">A central mostra dados operacionais e a remuneração das entregas. Os demais dados financeiros permanecem restritos.</div>
     </section>
@@ -1188,7 +1192,9 @@
     }
 
     let dispatchRoutesFetchInFlight = false;
+    let dispatchAuthRetryTimer = null;
     let dispatchRoutesCache = [];
+    let dispatchCouriersCache = [];
     let dispatchCourierPaymentMode = 'per_km';
 
     let manualLocationMap = null;
@@ -1417,17 +1423,31 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
     async function loadDispatchRoutes() {
       const host = document.getElementById('dispatchRoutesList');
       const summary = document.getElementById('dispatchRoutesSummary');
-      const permissions = window.VORTEX_AUTH_CONTEXT?.permissions || [];
+      const authContext = window.VORTEX_AUTH_CONTEXT;
+      const permissions = authContext?.permissions || [];
       const panel = document.getElementById('dispatchRoutesPanel');
+      if (!authContext) {
+        if (summary) summary.textContent = 'Validando sessão...';
+        if (!dispatchAuthRetryTimer) dispatchAuthRetryTimer = window.setTimeout(() => {
+          dispatchAuthRetryTimer = null;
+          loadDispatchRoutes();
+        }, 300);
+        return;
+      }
       if (!permissions.includes('delivery.dispatch_view')) {
-        // O contexto de permissões pode chegar depois do window.onload.
-        // Não esconda permanentemente a central: o polling tentará novamente
-        // assim que a sessão terminar de carregar.
-        if (summary) summary.textContent = 'Aguardando autorização para carregar as rotas...';
+        if (summary) summary.textContent = 'Seu perfil não tem permissão para visualizar as rotas.';
         return;
       }
       if (panel) panel.style.display = '';
-      if (dispatchRoutesFetchInFlight || !window.VortexDelivery?.fetchDispatchRoutes) return;
+      if (dispatchRoutesFetchInFlight) return;
+      if (!window.VortexDelivery?.fetchDispatchRoutes) {
+        if (summary) summary.textContent = 'Conectando à central de rotas...';
+        if (!dispatchAuthRetryTimer) dispatchAuthRetryTimer = window.setTimeout(() => {
+          dispatchAuthRetryTimer = null;
+          loadDispatchRoutes();
+        }, 300);
+        return;
+      }
       dispatchRoutesFetchInFlight = true;
       try {
         // A lista de rotas é a informação principal: carregue e renderize primeiro.
@@ -1584,11 +1604,12 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
                 '<option value="' + escapeDeliveryHtml(order.id) + '">#' + escapeDeliveryHtml(getVisibleDeliveryOrderNumber(order)) + ' · ' + escapeDeliveryHtml(order.client || 'Cliente') + '</option>'
               ).join('') + '</select><button class="btn-secondary" type="button" onclick="addDispatchStop(\'' + escapeDeliveryHtml(route.id) + '\')">Adicionar</button></div>' +
               '<div style="font-size:.68rem;color:var(--text-muted);margin-top:5px;">A sequência pode ser ajustada antes de iniciar a rota.</div></div>' : '') +
-            (events.length ? '<div style="border-top:1px solid var(--border);padding-top:8px;margin-top:4px;font-size:.72rem;"><strong>Histórico recente</strong>' +
-              events.map(event => '<div style="color:var(--text-muted);margin-top:4px;">' +
+            (events.length ? '<details style="border-top:1px solid var(--border);padding-top:8px;margin-top:4px;font-size:.72rem;">' +
+              '<summary style="cursor:pointer;font-weight:800;color:var(--text-muted);">Mostrar histórico recente (' + events.length + ')</summary>' +
+              '<div style="padding-top:6px;">' + events.map(event => '<div style="color:var(--text-muted);margin-top:4px;">' +
                 escapeDeliveryHtml(deliveryEventLabel(event.event_type)) + ' · ' + dispatchDate(event.created_at) +
                 (event.details && event.details.reason ? ' · ' + escapeDeliveryHtml(event.details.reason) : '') +
-                '</div>').join('') + '</div>' : '') +
+                '</div>').join('') + '</div></details>' : '') +
             (canManage && route.status === 'assigned' && pendingCalculationStops.length ? '<div style="border-top:1px solid var(--border);padding-top:9px;margin-top:5px;"><div style="font-size:.74rem;color:var(--warning);">O sistema está processando automaticamente ' + pendingCalculationStops.length + ' entrega(s). Se necessário, ajuste o ponto no mapa.</div></div>' : '') +
             (canManage && activeRoute ? '<div style="border-top:1px solid var(--border);padding-top:9px;margin-top:5px;">' +
               '<label style="display:block;font-size:.72rem;margin-bottom:5px;">Transferir rota para outro motoboy</label>' +

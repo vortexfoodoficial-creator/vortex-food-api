@@ -566,7 +566,8 @@
       const getDiscount = Math.min(100, Math.max(1, parseFloat(document.getElementById('couponGetDiscount').value) || 100));
       const perCustomerLimit = parseInt(document.getElementById('couponPerCustomer').value) || null;
       const startsAt = document.getElementById('couponStartsAt').value || null;
-      const channels = Array.from(document.getElementById('couponChannels').selectedOptions).map(option => option.value);
+      const selectedChannels = Array.from(document.getElementById('couponChannels').selectedOptions).map(option => option.value);
+      const channels = selectedChannels.length ? selectedChannels : ['manual','digital'];
       const stackable = document.getElementById('couponStackable').checked;
       const maxUses = parseInt(document.getElementById('couponMaxUses').value) || null;
       const expiration = document.getElementById('couponExpiration').value;
@@ -613,7 +614,7 @@
           c.getDiscount = getDiscount;
           c.perCustomerLimit = perCustomerLimit;
           c.startsAt = startsAt;
-          c.channels = channels.length ? channels : ['manual','digital'];
+          c.channels = channels;
           c.stackable = stackable;
           c.status = status;
         }
@@ -626,7 +627,7 @@
           id: 'c_' + Date.now(),
           code, type, value, minOrder, maxUses, usedCount: 0, expiration,
           productId, freeProductId, buyQty, getQty, getDiscount,
-          perCustomerLimit, startsAt, channels: channels.length ? channels : ['manual','digital'],
+          perCustomerLimit, startsAt, channels,
           stackable, status
         });
       }

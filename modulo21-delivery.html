@@ -2924,6 +2924,37 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         });
         if (atomicResult.error) throw atomicResult.error;
         if (!atomicResult.data || atomicResult.data.success !== true) throw new Error("A venda e o pedido não foram confirmados juntos.");
+        const finalFinancials = atomicResult.data.financials || {};
+        if (Number.isFinite(Number(finalFinancials.total))) {
+          newSaleRecord.total = Number(finalFinancials.total);
+          newOrder.total = Number(finalFinancials.total);
+          newSaleRecord.subtotal = Number(finalFinancials.subtotal) || 0;
+          newOrder.subtotal = Number(finalFinancials.subtotal) || 0;
+          newSaleRecord.discount = Number(finalFinancials.product_discount) || 0;
+          newOrder.discount = Number(finalFinancials.product_discount) || 0;
+          newSaleRecord.deliveryFee = Number(finalFinancials.delivery_fee) || 0;
+          newOrder.deliveryFee = Number(finalFinancials.delivery_fee) || 0;
+          newSaleRecord.deliveryDiscount = Number(finalFinancials.delivery_discount) || 0;
+          newOrder.deliveryDiscount = Number(finalFinancials.delivery_discount) || 0;
+          newSaleRecord.courierDue = finalFinancials.courier_due == null ? null : Number(finalFinancials.courier_due);
+          newOrder.courierDue = finalFinancials.courier_due == null ? null : Number(finalFinancials.courier_due);
+          changeVal = payment === 'Dinheiro' ? Math.max(0, cashGivenVal - Number(finalFinancials.total)) : 0;
+          newOrder.change = changeVal;
+        }
+        newSaleRecord.couponCode = atomicResult.data.coupon_code || null;
+        newOrder.couponCode = atomicResult.data.coupon_code || null;
+        newSaleRecord.promotionId = atomicResult.data.promotion_id || null;
+        newOrder.promotionId = atomicResult.data.promotion_id || null;
+        newSaleRecord.promotionName = atomicResult.data.promotion_name || null;
+        newOrder.promotionName = atomicResult.data.promotion_name || null;
+        const finalSalesCache = JSON.parse(localStorage.getItem("vortex_sales_history") || "[]");
+        const finalSaleIndex = finalSalesCache.findIndex(item => String(item.id) === String(technicalId));
+        if (finalSaleIndex >= 0) finalSalesCache[finalSaleIndex] = { ...finalSalesCache[finalSaleIndex], ...newSaleRecord };
+        localStorage.setItem("vortex_sales_history", JSON.stringify(finalSalesCache));
+        const finalOrdersCache = readLocalKdsOrders();
+        const finalOrderIndex = finalOrdersCache.findIndex(item => String(item.id) === String(technicalId));
+        if (finalOrderIndex >= 0) finalOrdersCache[finalOrderIndex] = { ...finalOrdersCache[finalOrderIndex], ...newOrder };
+        saveLocalKdsOrders(finalOrdersCache);
         if (atomicResult.data.promotion_name) {
           newSaleRecord.promotionId = atomicResult.data.promotion_id || null;
           newSaleRecord.promotionName = atomicResult.data.promotion_name;

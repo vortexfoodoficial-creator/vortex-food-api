@@ -106,7 +106,7 @@ BEGIN
     SELECT count(*) INTO v_previous_orders
     FROM public.vortex_sales_history AS s
     WHERE s.store_id = p_store_id
-      AND right(regexp_replace(COALESCE(s.client, ''), '\D', '', 'g'), length(v_phone)) = v_phone
+      AND right(regexp_replace(COALESCE(s.customer_phone, ''), '\D', '', 'g'), length(v_phone)) = v_phone
       AND (v_order_id IS NULL OR s.id <> v_order_id)
       AND lower(COALESCE(s.status, '')) IN ('completed', 'finished')
       AND lower(COALESCE(s.financial_status, 'paid')) <> 'reversed';
@@ -423,6 +423,11 @@ BEGIN
   );
 
   v_sale_result := public.rpc_create_sale(p_store_id, v_sale);
+  IF v_phone <> '' THEN
+    UPDATE public.vortex_sales_history
+    SET customer_phone = v_phone
+    WHERE store_id = p_store_id AND id = v_order_id;
+  END IF;
   v_order_result := public.rpc_create_kds_order(p_store_id, v_order);
   IF COALESCE((v_sale_result->>'success')::boolean, false) IS DISTINCT FROM true
      OR COALESCE((v_order_result->>'success')::boolean, false) IS DISTINCT FROM true THEN
@@ -535,6 +540,10 @@ BEGIN
   IF v_order.id IS NULL OR v_sale.id IS NULL THEN
     RAISE EXCEPTION 'Pedido não encontrado para concluir a aplicação do benefício.';
   END IF;
+
+  UPDATE public.vortex_sales_history
+  SET customer_phone = regexp_replace(COALESCE(p_client_phone, ''), '\D', '', 'g')
+  WHERE store_id = p_store_id AND id = v_order_id;
 
   IF COALESCE((v_base_result->>'duplicate')::boolean, false) THEN
     IF v_code <> '' THEN

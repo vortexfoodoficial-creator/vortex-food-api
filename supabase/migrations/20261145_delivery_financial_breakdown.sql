@@ -162,7 +162,6 @@ BEGIN
        OR v_existing.courier_due IS DISTINCT FROM v_courier_due
        OR v_existing.coupon_code IS DISTINCT FROM v_coupon_code
        OR v_existing.coupon_type IS DISTINCT FROM v_coupon_type
-       OR v_existing.customer_phone IS DISTINCT FROM NULLIF(v_customer_phone,'')
        OR v_existing.pay_method IS DISTINCT FROM v_payment
        OR v_existing.date::text IS DISTINCT FROM v_date::text
        OR v_existing.time IS DISTINCT FROM v_time

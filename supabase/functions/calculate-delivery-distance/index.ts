@@ -614,7 +614,8 @@ Deno.serve(async (req: Request) => {
     const originRaw = cleanAddress(settings.storeAddress || settings.address || settings.endereco);
     // A localização do cliente é independente da origem. Modos fixo/bairro não
     // precisam geocodificar o endereço da loja para confirmar um ponto de entrega.
-    if (!originRaw && body.action !== "resolve_route_locations") {
+    if (!originRaw && body.action !== "resolve_route_locations" &&
+        !(body.action === "quote_customer_fee" && String(settings.deliveryType || "bairro") !== "km")) {
       return respond(422, { error: "Cadastre o endereço completo do estabelecimento nas Configurações do Sistema." });
     }
 
@@ -653,25 +654,29 @@ Deno.serve(async (req: Request) => {
         return found ? parseMoney(found[amountKey]) : null;
       };
 
-      const originLocation = await geocode(originRaw, orsApiKey, settings, { role: "store_origin" });
-      const destinationLocation = await geocode(address, orsApiKey, settings, { role: "customer_destination" });
-      const route = await orsRequest("/openrouteservice/v2/directions/" + ORS_PROFILE + "/json", orsApiKey, {
-        method: "POST",
-        body: JSON.stringify({
-          coordinates: [originLocation.coordinates, destinationLocation.coordinates],
-          instructions: false,
-          units: "m",
-        }),
-      });
-      const meters = Number(route?.routes?.[0]?.summary?.distance);
-      if (!Number.isFinite(meters) || meters <= 0) {
-        return respond(422, { error: "Não foi encontrada uma rota viária válida para calcular a taxa." });
-      }
-      const distanceKm = Math.ceil(meters / 10) / 100;
       const deliveryType = String(settings.deliveryType || "bairro");
+      let distanceKm: number | null = null;
+      let destinationLocation: GeocodeLocation | null = null;
+      if (deliveryType === "km") {
+        const originLocation = await geocode(originRaw, orsApiKey, settings, { role: "store_origin" });
+        destinationLocation = await geocode(address, orsApiKey, settings, { role: "customer_destination" });
+        const route = await orsRequest("/openrouteservice/v2/directions/" + ORS_PROFILE + "/json", orsApiKey, {
+          method: "POST",
+          body: JSON.stringify({
+            coordinates: [originLocation.coordinates, destinationLocation.coordinates],
+            instructions: false,
+            units: "m",
+          }),
+        });
+        const meters = Number(route?.routes?.[0]?.summary?.distance);
+        if (!Number.isFinite(meters) || meters <= 0) {
+          return respond(422, { error: "Não foi encontrada uma rota viária válida para calcular a taxa." });
+        }
+        distanceKm = Math.ceil(meters / 10) / 100;
+      }
       let deliveryFee: number | null = null;
       if (deliveryType === "km") {
-        deliveryFee = findRangeAmount(settings.kmRangesData, "price", distanceKm);
+        deliveryFee = distanceKm == null ? null : findRangeAmount(settings.kmRangesData, "price", distanceKm);
       } else if (deliveryType === "bairro") {
         deliveryFee = neighborhoodEntry(settings.bairrosData, "fee");
       } else if (deliveryType === "fixa") {
@@ -701,7 +706,7 @@ Deno.serve(async (req: Request) => {
       } else if (courierMode === "neighborhood") {
         courierDue = neighborhoodEntry(settings.courierPaymentNeighborhoodsData, "amount");
       } else if (courierMode === "per_km") {
-        courierDue = findRangeAmount(settings.courierPaymentKmRangesData, "amount", distanceKm);
+        courierDue = distanceKm == null ? null : findRangeAmount(settings.courierPaymentKmRangesData, "amount", distanceKm);
       }
 
       return respond(200, {
@@ -711,8 +716,8 @@ Deno.serve(async (req: Request) => {
         delivery_discount: deliveryDiscount,
         customer_delivery_charge: Math.max(0, deliveryFee - deliveryDiscount),
         courier_due: courierDue,
-        location_precision: destinationLocation.precision,
-        location_source: destinationLocation.source,
+        location_precision: destinationLocation?.precision || null,
+        location_source: destinationLocation?.source || null,
       });
     }
 

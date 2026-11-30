@@ -23,7 +23,10 @@ BEGIN
 
   -- Só intercepta os canais Delivery*. Origem de parceiros como iFood/99/Keeta
   -- continua seguindo o fluxo de integração próprio.
-  IF lower(btrim(v_origin)) LIKE 'delivery%' THEN
+  IF lower(btrim(v_origin)) LIKE 'delivery%'
+     AND v_origin NOT ILIKE '%ifood%'
+     AND v_origin NOT ILIKE '%keeta%'
+     AND v_origin NOT ILIKE '%99%' THEN
     IF v_origin ILIKE '%online%' THEN
       IF TG_TABLE_NAME = 'vortex_kds_orders' THEN
         v_is_public_delivery := NULLIF(v_row->>'public_request_id', '') IS NOT NULL;

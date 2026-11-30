@@ -1420,91 +1420,32 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
       catch (e) { console.warn('Vortex auto route calculation:', e); }
       finally { dispatchAutoResolveInFlight = false; }
     }
-    async function loadDispatchRoutes() {
+    function renderDispatchRouteCards() {
       const host = document.getElementById('dispatchRoutesList');
       const summary = document.getElementById('dispatchRoutesSummary');
-      const authContext = window.VORTEX_AUTH_CONTEXT;
-      const permissions = authContext?.permissions || [];
-      const panel = document.getElementById('dispatchRoutesPanel');
-      if (!authContext) {
-        if (summary) summary.textContent = 'Validando sessão...';
-        if (!dispatchAuthRetryTimer) dispatchAuthRetryTimer = window.setTimeout(() => {
-          dispatchAuthRetryTimer = null;
-          loadDispatchRoutes();
-        }, 300);
-        return;
-      }
-      if (!permissions.includes('delivery.dispatch_view')) {
-        if (summary) summary.textContent = 'Seu perfil não tem permissão para visualizar as rotas.';
-        return;
-      }
-      if (panel) panel.style.display = '';
-      if (dispatchRoutesFetchInFlight) return;
-      if (!window.VortexDelivery?.fetchDispatchRoutes) {
-        if (summary) summary.textContent = 'Conectando à central de rotas...';
-        if (!dispatchAuthRetryTimer) dispatchAuthRetryTimer = window.setTimeout(() => {
-          dispatchAuthRetryTimer = null;
-          loadDispatchRoutes();
-        }, 300);
-        return;
-      }
-      dispatchRoutesFetchInFlight = true;
-      try {
-        // A lista de rotas é a informação principal: carregue e renderize primeiro.
-        // Falha em presença de motoboys ou regras financeiras não pode esconder rotas.
-        const result = await window.VortexDelivery.fetchDispatchRoutes();
-        if (result.error) throw result.error;
-        dispatchRoutesCache = Array.isArray(result.data) ? result.data : [];
-        renderDispatchReadyOrders();
-
-        const [courierSettled, rulesSettled] = await Promise.allSettled([
-          window.VortexDelivery.fetchDispatchCouriers(),
-          window.VortexDelivery.getPaymentRules()
-        ]);
-        const courierResult = courierSettled.status === 'fulfilled' ? courierSettled.value : { data: [], error: courierSettled.reason };
-        const rulesResult = rulesSettled.status === 'fulfilled' ? rulesSettled.value : { data: null, error: rulesSettled.reason };
-        if (!courierResult.error && Array.isArray(courierResult.data)) {
-          // mantém os dados de equipe disponíveis mesmo se as regras estiverem temporariamente indisponíveis
-        } else {
-          console.warn('Vortex Delivery: não foi possível atualizar a disponibilidade dos motoboys.', courierResult.error);
-        }
-        if (!rulesResult.error && rulesResult.data) {
-          dispatchCourierPaymentMode = rulesResult.data.mode || 'per_km';
-        } else {
-          console.warn('Vortex Delivery: não foi possível atualizar as regras de remuneração.', rulesResult.error);
-        }
-        const courierHost = document.getElementById('dispatchCouriersList');
-        const dispatchCouriers = Array.isArray(courierResult.data) ? courierResult.data : [];
-        if (courierHost) courierHost.innerHTML = dispatchCouriers.length ? dispatchCouriers.map(courier => {
-          const status = courier.presence_status || 'unavailable';
-          const label = status === 'available' ? 'Disponível' : status === 'in_route' ? 'Em rota' : status === 'paused' ? 'Pausado' : 'Indisponível';
-          const color = status === 'available' ? 'var(--success)' : status === 'in_route' ? 'var(--primary)' : 'var(--text-muted)';
-          return '<div style="border:1px solid var(--border);border-radius:9px;padding:8px 10px;min-width:165px;background:var(--bg-main);">' +
-            '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:.8rem;font-weight:800;">' +
-            '<span>' + escapeDeliveryHtml(courier.name || 'Motoboy') + '</span>' +
-            '<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:999px;background:' + (status === 'available' ? 'rgba(34,197,94,.12)' : status === 'in_route' ? 'rgba(249,115,22,.12)' : 'rgba(148,163,184,.12)') + ';color:' + color + ';font-size:.68rem;font-weight:700;">● ' + label + '</span>' +
-            '</div>' +
-            (courier.route_status ? '<div style="font-size:.68rem;color:var(--text-muted);margin-top:5px;">' + (courier.route_status === 'assigned' ? 'Aguardando saída' : 'Rota iniciada') + '</div>' : '') +
-            '</div>';
-        }).join('') : '<span style="font-size:.78rem;color:var(--text-muted);">Nenhuma conta de motoboy ativa cadastrada na equipe.</span>';
+      const permissions = window.VORTEX_AUTH_CONTEXT?.permissions || [];
         const active = dispatchRoutesCache.filter(r => ['assigned','in_route'].includes(r.status));
+        const completed = dispatchRoutesCache.filter(r => r.status === 'completed');
         const occurrences = active.reduce((n,r) => n + Number(r.occurrence_count || 0),0);
         if (summary) summary.textContent = active.length + ' rota(s) ativa(s) · ' +
           active.reduce((n,r) => n + Number(r.stop_count || 0),0) + ' parada(s) · ' +
           occurrences + ' ocorrência(s) pendente(s) · Atualizado ' +
           new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
         if (!host) return;
-        if (!dispatchRoutesCache.length) {
-          host.innerHTML = '<div style="padding:14px;border:1px dashed var(--border);border-radius:10px;color:var(--text-muted);">Nenhuma rota ativa ou entrega concluída hoje.</div>';
-          return;
+        const completedHost = document.getElementById('dispatchCompletedRoutesList');
+        if (!active.length) {
+          host.innerHTML = '<div style="padding:14px;border:1px dashed var(--border);border-radius:10px;color:var(--text-muted);">Nenhuma rota em andamento no momento.</div>';
+        }
+        if (completedHost && !completed.length) {
+          completedHost.innerHTML = '<div style="padding:12px;border:1px dashed var(--border);border-radius:10px;color:var(--text-muted);">Nenhuma rota concluída hoje.</div>';
         }
         const canManage = permissions.includes('delivery.dispatch_manage');
         const canManualFinish = permissions.includes('delivery.manual_finish');
-        const couriers = dispatchCouriers.map(courier => ({
+        const couriers = dispatchCouriersCache.map(courier => ({
           authUserId: courier.user_id,
           name: courier.name || 'Motoboy'
         })).filter(courier => courier.authUserId);
-        host.innerHTML = dispatchRoutesCache.map(route => {
+        const renderRouteCards = routes => routes.map(route => {
           const stops = Array.isArray(route.stops) ? route.stops : [];
           const events = Array.isArray(route.events) ? route.events.slice(0,5) : [];
           const editableStops = canManage && route.status === 'assigned';
@@ -1619,6 +1560,81 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
             '</div>' : '') +
           '</article>';
         }).join('');
+        if (active.length) host.innerHTML = renderRouteCards(active);
+        if (completedHost && completed.length) completedHost.innerHTML = renderRouteCards(completed);
+    }
+
+    async function loadDispatchRoutes() {
+      const host = document.getElementById('dispatchRoutesList');
+      const summary = document.getElementById('dispatchRoutesSummary');
+      const authContext = window.VORTEX_AUTH_CONTEXT;
+      const permissions = authContext?.permissions || [];
+      const panel = document.getElementById('dispatchRoutesPanel');
+      if (!authContext) {
+        if (summary) summary.textContent = 'Validando sessão...';
+        if (!dispatchAuthRetryTimer) dispatchAuthRetryTimer = window.setTimeout(() => {
+          dispatchAuthRetryTimer = null;
+          loadDispatchRoutes();
+        }, 300);
+        return;
+      }
+      if (!permissions.includes('delivery.dispatch_view')) {
+        if (summary) summary.textContent = 'Seu perfil não tem permissão para visualizar as rotas.';
+        return;
+      }
+      if (panel) panel.style.display = '';
+      if (dispatchRoutesFetchInFlight) return;
+      if (!window.VortexDelivery?.fetchDispatchRoutes) {
+        if (summary) summary.textContent = 'Conectando à central de rotas...';
+        if (!dispatchAuthRetryTimer) dispatchAuthRetryTimer = window.setTimeout(() => {
+          dispatchAuthRetryTimer = null;
+          loadDispatchRoutes();
+        }, 300);
+        return;
+      }
+      dispatchRoutesFetchInFlight = true;
+      try {
+        // A lista de rotas é a informação principal: carregue e renderize primeiro.
+        // Falha em presença de motoboys ou regras financeiras não pode esconder rotas.
+        const result = await window.VortexDelivery.fetchDispatchRoutes();
+        if (result.error) throw result.error;
+        dispatchRoutesCache = Array.isArray(result.data) ? result.data : [];
+        renderDispatchReadyOrders();
+        // Mostra as rotas assim que a consulta principal termina, sem aguardar equipe/regras.
+        renderDispatchRouteCards();
+
+        const [courierSettled, rulesSettled] = await Promise.allSettled([
+          window.VortexDelivery.fetchDispatchCouriers(),
+          window.VortexDelivery.getPaymentRules()
+        ]);
+        const courierResult = courierSettled.status === 'fulfilled' ? courierSettled.value : { data: [], error: courierSettled.reason };
+        const rulesResult = rulesSettled.status === 'fulfilled' ? rulesSettled.value : { data: null, error: rulesSettled.reason };
+        if (!courierResult.error && Array.isArray(courierResult.data)) {
+          // mantém os dados de equipe disponíveis mesmo se as regras estiverem temporariamente indisponíveis
+        } else {
+          console.warn('Vortex Delivery: não foi possível atualizar a disponibilidade dos motoboys.', courierResult.error);
+        }
+        if (!rulesResult.error && rulesResult.data) {
+          dispatchCourierPaymentMode = rulesResult.data.mode || 'per_km';
+        } else {
+          console.warn('Vortex Delivery: não foi possível atualizar as regras de remuneração.', rulesResult.error);
+        }
+        const courierHost = document.getElementById('dispatchCouriersList');
+        const dispatchCouriers = Array.isArray(courierResult.data) ? courierResult.data : [];
+        dispatchCouriersCache = dispatchCouriers;
+        renderDispatchRouteCards();
+        if (courierHost) courierHost.innerHTML = dispatchCouriers.length ? dispatchCouriers.map(courier => {
+          const status = courier.presence_status || 'unavailable';
+          const label = status === 'available' ? 'Disponível' : status === 'in_route' ? 'Em rota' : status === 'paused' ? 'Pausado' : 'Indisponível';
+          const color = status === 'available' ? 'var(--success)' : status === 'in_route' ? 'var(--primary)' : 'var(--text-muted)';
+          return '<div style="border:1px solid var(--border);border-radius:9px;padding:8px 10px;min-width:165px;background:var(--bg-main);">' +
+            '<div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:.8rem;font-weight:800;">' +
+            '<span>' + escapeDeliveryHtml(courier.name || 'Motoboy') + '</span>' +
+            '<span style="display:inline-flex;align-items:center;gap:4px;padding:3px 7px;border-radius:999px;background:' + (status === 'available' ? 'rgba(34,197,94,.12)' : status === 'in_route' ? 'rgba(249,115,22,.12)' : 'rgba(148,163,184,.12)') + ';color:' + color + ';font-size:.68rem;font-weight:700;">● ' + label + '</span>' +
+            '</div>' +
+            (courier.route_status ? '<div style="font-size:.68rem;color:var(--text-muted);margin-top:5px;">' + (courier.route_status === 'assigned' ? 'Aguardando saída' : 'Rota iniciada') + '</div>' : '') +
+            '</div>';
+        }).join('') : '<span style="font-size:.78rem;color:var(--text-muted);">Nenhuma conta de motoboy ativa cadastrada na equipe.</span>';
       } catch (error) {
         if (summary) summary.textContent = 'Não foi possível atualizar a central: ' + (error.message || 'erro de conexão');
       } finally {

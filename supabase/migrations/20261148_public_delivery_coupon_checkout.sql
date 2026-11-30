@@ -40,6 +40,11 @@ DECLARE
 BEGIN
   -- A função anterior mantém a validação do catálogo, rate limit, código de
   -- confirmação, gravação de venda/pedido e bloqueio idempotente do checkout.
+  -- Autoriza os gatilhos de segurança somente durante este checkout público
+  -- validado pela RPC SECURITY DEFINER (inclui a inserção inicial da venda,
+  -- que ocorre antes da criação da linha correspondente no KDS).
+  PERFORM set_config('vortex.public_delivery_checkout_validated', '1', true);
+
   v_base_result := public.rpc_create_public_delivery_order(
     p_store_id, p_client_name, p_client_phone, p_address, p_payment,
     p_cash_given, p_observation, p_items, p_request_id

@@ -1,0 +1,431 @@
+-- VORTEX FUSION
+-- Motor inicial de cupons no delivery manual.
+-- O cálculo é feito no banco; o navegador não define os valores do desconto.
+-- O wrapper cria venda, pedido KDS e resgate na mesma transação.
+-- Cardápio público e promoções automáticas serão conectados em etapas próprias.
+-- NÃO executar até receber a confirmação de que o pacote de migrações está pronto.
+
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.vortex_calculate_delivery_coupon(
+  p_store_id uuid,
+  p_coupon_code text,
+  p_customer_phone text,
+  p_items jsonb,
+  p_delivery_fee numeric,
+  p_existing_product_discount numeric DEFAULT 0,
+  p_existing_delivery_discount numeric DEFAULT 0,
+  p_channel text DEFAULT 'manual',
+  p_order_id text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, extensions
+AS $function$
+DECLARE
+  v_doc jsonb;
+  v_coupon jsonb;
+  v_code text := upper(btrim(COALESCE(p_coupon_code, '')));
+  v_customer_hash text;
+  v_total_uses bigint;
+  v_customer_uses bigint;
+  v_subtotal numeric(12,2) := 0;
+  v_product_discount numeric(12,2) := 0;
+  v_delivery_discount numeric(12,2) := 0;
+  v_delivery_fee numeric(12,2) := greatest(0, COALESCE(p_delivery_fee, 0));
+  v_min_order numeric(12,2) := 0;
+  v_value numeric(12,2) := 0;
+  v_product_id text;
+  v_free_product_id text;
+  v_buy_qty integer := 1;
+  v_get_qty integer := 1;
+  v_get_discount numeric(6,2) := 100;
+  v_buy_count integer := 0;
+  v_benefit_count integer := 0;
+  v_qty integer;
+  v_price numeric(12,2);
+  v_item jsonb;
+  v_item_id text;
+  v_discount_type text;
+  v_order_id text := NULLIF(btrim(COALESCE(p_order_id, '')), '');
+BEGIN
+  IF p_store_id IS NULL OR jsonb_typeof(p_items) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'Dados do pedido inválidos.';
+  END IF;
+  IF p_channel <> 'manual' THEN
+    RAISE EXCEPTION 'Este fluxo de cupom ainda não está habilitado para esse canal.';
+  END IF;
+  IF NOT public.vortex_user_has_store_access(p_store_id)
+     OR NOT public.vortex_user_has_permission(p_store_id, 'delivery.manage') THEN
+    RAISE EXCEPTION 'Acesso não autorizado para aplicar cupom neste pedido.';
+  END IF;
+
+  FOR v_item IN SELECT value FROM jsonb_array_elements(p_items)
+  LOOP
+    v_item_id := COALESCE(v_item->>'productId', v_item->>'product_id', v_item->>'id');
+    v_qty := COALESCE(NULLIF(v_item->>'qty', '')::integer,
+                      NULLIF(v_item->>'quantity', '')::integer, 0);
+    v_price := COALESCE(NULLIF(v_item->>'price', '')::numeric, 0);
+    IF v_item_id IS NULL OR v_qty < 1 OR v_qty > 100 OR v_price < 0 THEN
+      RAISE EXCEPTION 'Há um item inválido no pedido.';
+    END IF;
+    v_subtotal := v_subtotal + round(v_price * v_qty, 2);
+  END LOOP;
+  v_subtotal := round(v_subtotal, 2);
+
+  IF v_code = '' THEN
+    RETURN jsonb_build_object(
+      'success', true, 'coupon_applied', false, 'subtotal', v_subtotal,
+      'product_discount', 0, 'delivery_discount', 0,
+      'delivery_fee', v_delivery_fee, 'total', round(v_subtotal + v_delivery_fee, 2)
+    );
+  END IF;
+
+  -- O bloqueio da linha do catálogo serializa validações/resgates da mesma loja.
+  SELECT data INTO v_doc
+  FROM public.vortex_store_documents
+  WHERE store_id = p_store_id AND document_key = 'coupons'
+  FOR UPDATE;
+
+  IF v_doc IS NULL OR jsonb_typeof(v_doc) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'Catálogo de cupons não encontrado para este estabelecimento.';
+  END IF;
+
+  SELECT c.value INTO v_coupon
+  FROM jsonb_array_elements(v_doc) AS c(value)
+  WHERE upper(btrim(COALESCE(c.value->>'code', ''))) = v_code
+  LIMIT 1;
+
+  IF v_coupon IS NULL THEN
+    RAISE EXCEPTION 'Cupom não encontrado.';
+  END IF;
+  IF COALESCE(v_coupon->>'status', 'inactive') <> 'active' THEN
+    RAISE EXCEPTION 'Este cupom não está ativo.';
+  END IF;
+
+  IF NULLIF(v_coupon->>'startsAt', '') IS NOT NULL
+     AND (v_coupon->>'startsAt')::timestamp AT TIME ZONE 'America/Sao_Paulo' > now() THEN
+    RAISE EXCEPTION 'Este cupom ainda não começou.';
+  END IF;
+  IF NULLIF(v_coupon->>'expiration', '') IS NOT NULL
+     AND ((v_coupon->>'expiration')::date + interval '1 day')
+         AT TIME ZONE 'America/Sao_Paulo' <= now() THEN
+    RAISE EXCEPTION 'Este cupom expirou.';
+  END IF;
+
+  IF NOT COALESCE(
+    (SELECT bool_or(value = p_channel)
+     FROM jsonb_array_elements_text(
+       CASE WHEN jsonb_typeof(v_coupon->'channels') = 'array'
+         THEN v_coupon->'channels' ELSE '["manual","digital"]'::jsonb END
+     ) AS channel(value)),
+    true
+  ) THEN
+    RAISE EXCEPTION 'Este cupom não é válido para pedidos manuais.';
+  END IF;
+
+  v_min_order := COALESCE(NULLIF(v_coupon->>'minOrder', '')::numeric, 0);
+  IF v_subtotal < v_min_order THEN
+    RAISE EXCEPTION 'O pedido não atingiu o valor mínimo para este cupom.';
+  END IF;
+
+  IF COALESCE((v_coupon->>'stackable')::boolean, false) = false
+     AND (COALESCE(p_existing_product_discount, 0) > 0
+       OR COALESCE(p_existing_delivery_discount, 0) > 0) THEN
+    RAISE EXCEPTION 'Este cupom não pode ser combinado com outro desconto.';
+  END IF;
+
+  v_customer_hash := CASE
+    WHEN length(regexp_replace(COALESCE(p_customer_phone, ''), '\D', '', 'g')) >= 10
+    THEN encode(digest(regexp_replace(p_customer_phone, '\D', '', 'g'), 'sha256'), 'hex')
+    ELSE NULL
+  END;
+
+  IF COALESCE(NULLIF(v_coupon->>'maxUses', '')::integer, 0) > 0 THEN
+    SELECT count(*) INTO v_total_uses
+    FROM public.vortex_discount_redemptions
+    WHERE store_id = p_store_id
+      AND discount_kind = 'coupon'
+      AND discount_id = COALESCE(v_coupon->>'id', v_code)
+      AND (v_order_id IS NULL OR order_id <> v_order_id);
+
+    IF v_total_uses >= (v_coupon->>'maxUses')::integer THEN
+      RAISE EXCEPTION 'Este cupom atingiu o limite total de utilizações.';
+    END IF;
+  END IF;
+
+  IF COALESCE(NULLIF(v_coupon->>'perCustomerLimit', '')::integer, 0) > 0 THEN
+    IF v_customer_hash IS NULL THEN
+      RAISE EXCEPTION 'Informe um telefone válido para verificar o limite deste cupom.';
+    END IF;
+    SELECT count(*) INTO v_customer_uses
+    FROM public.vortex_discount_redemptions
+    WHERE store_id = p_store_id
+      AND discount_kind = 'coupon'
+      AND discount_id = COALESCE(v_coupon->>'id', v_code)
+      AND customer_key_hash = v_customer_hash
+      AND (v_order_id IS NULL OR order_id <> v_order_id);
+
+    IF v_customer_uses >= (v_coupon->>'perCustomerLimit')::integer THEN
+      RAISE EXCEPTION 'Este cliente já atingiu o limite de uso deste cupom.';
+    END IF;
+  END IF;
+
+  v_discount_type := COALESCE(v_coupon->>'type', '');
+  v_value := COALESCE(NULLIF(v_coupon->>'value', '')::numeric, 0);
+  v_product_id := COALESCE(v_coupon->>'productId', '');
+  v_free_product_id := COALESCE(v_coupon->>'freeProductId', '');
+  v_buy_qty := greatest(1, COALESCE(NULLIF(v_coupon->>'buyQty', '')::integer, 1));
+  v_get_qty := greatest(1, COALESCE(NULLIF(v_coupon->>'getQty', '')::integer, 1));
+  v_get_discount := least(100, greatest(1, COALESCE(NULLIF(v_coupon->>'getDiscount', '')::numeric, 100)));
+
+  CASE v_discount_type
+    WHEN 'percent' THEN
+      v_product_discount := round(least(v_subtotal, v_subtotal * least(v_value, 100) / 100), 2);
+    WHEN 'fixed' THEN
+      v_product_discount := round(least(v_subtotal, v_value), 2);
+    WHEN 'free_delivery' THEN
+      v_delivery_discount := round(greatest(0, v_delivery_fee - COALESCE(p_existing_delivery_discount, 0)), 2);
+    WHEN 'product_discount' THEN
+      SELECT COALESCE(sum(round(
+        COALESCE(NULLIF(i.value->>'price', '')::numeric, 0)
+        * COALESCE(NULLIF(i.value->>'qty', '')::integer,
+                   NULLIF(i.value->>'quantity', '')::integer, 0)
+        * least(v_value, 100) / 100, 2
+      )), 0)
+      INTO v_product_discount
+      FROM jsonb_array_elements(p_items) AS i(value)
+      WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_product_id;
+      IF v_product_discount <= 0 THEN
+        RAISE EXCEPTION 'Adicione o produto participante ao pedido para usar este cupom.';
+      END IF;
+    WHEN 'free_product' THEN
+      SELECT COALESCE(sum(round(
+        COALESCE(NULLIF(i.value->>'price', '')::numeric, 0)
+        * COALESCE(NULLIF(i.value->>'qty', '')::integer,
+                   NULLIF(i.value->>'quantity', '')::integer, 0)
+      )), 0)
+      INTO v_product_discount
+      FROM jsonb_array_elements(p_items) AS i(value)
+      WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_free_product_id;
+      IF v_product_discount <= 0 THEN
+        RAISE EXCEPTION 'Adicione o produto grátis ao pedido para usar este cupom.';
+      END IF;
+    WHEN 'bogo' THEN
+      SELECT COALESCE(sum(COALESCE(NULLIF(i.value->>'qty', '')::integer,
+                                   NULLIF(i.value->>'quantity', '')::integer, 0)), 0)
+      INTO v_buy_count
+      FROM jsonb_array_elements(p_items) AS i(value)
+      WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_product_id;
+
+      SELECT COALESCE(sum(COALESCE(NULLIF(i.value->>'qty', '')::integer,
+                                   NULLIF(i.value->>'quantity', '')::integer, 0)), 0)
+      INTO v_benefit_count
+      FROM jsonb_array_elements(p_items) AS i(value)
+      WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_free_product_id;
+
+      v_get_qty := least(v_benefit_count, floor(v_buy_count::numeric / v_buy_qty)::integer * v_get_qty);
+      IF v_get_qty <= 0 THEN
+        RAISE EXCEPTION 'A quantidade de produtos no carrinho não atende à regra compre X e leve Y.';
+      END IF;
+
+      SELECT round(COALESCE(sum(
+        COALESCE(NULLIF(i.value->>'price', '')::numeric, 0)
+        * least(COALESCE(NULLIF(i.value->>'qty', '')::integer,
+                         NULLIF(i.value->>'quantity', '')::integer, 0), v_get_qty)
+        * v_get_discount / 100
+      ), 0), 2)
+      INTO v_product_discount
+      FROM jsonb_array_elements(p_items) AS i(value)
+      WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_free_product_id;
+    ELSE
+      RAISE EXCEPTION 'Tipo de cupom ainda não suportado no pedido manual.';
+  END CASE;
+
+  v_product_discount := least(v_subtotal, greatest(0, round(v_product_discount, 2)));
+  v_delivery_discount := least(v_delivery_fee, greatest(0, round(v_delivery_discount, 2)));
+
+  RETURN jsonb_build_object(
+    'success', true,
+    'coupon_applied', true,
+    'coupon_id', COALESCE(v_coupon->>'id', v_code),
+    'coupon_code', v_code,
+    'coupon_type', v_discount_type,
+    'subtotal', v_subtotal,
+    'product_discount', v_product_discount,
+    'delivery_fee', v_delivery_fee,
+    'delivery_discount', v_delivery_discount,
+    'total', greatest(0, round(v_subtotal - v_product_discount + v_delivery_fee - v_delivery_discount, 2)),
+    'customer_key_hash', v_customer_hash
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.vortex_calculate_delivery_coupon(
+  uuid, text, text, jsonb, numeric, numeric, numeric, text, text
+) FROM PUBLIC, anon, authenticated;
+
+CREATE OR REPLACE FUNCTION public.rpc_quote_manual_delivery_coupon(
+  p_store_id uuid,
+  p_coupon_code text,
+  p_customer_phone text,
+  p_items jsonb,
+  p_delivery_fee numeric,
+  p_existing_product_discount numeric DEFAULT 0,
+  p_existing_delivery_discount numeric DEFAULT 0
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, extensions
+AS $function$
+BEGIN
+  RETURN public.vortex_calculate_delivery_coupon(
+    p_store_id, p_coupon_code, p_customer_phone, p_items, p_delivery_fee,
+    p_existing_product_discount, p_existing_delivery_discount, 'manual', NULL
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.rpc_quote_manual_delivery_coupon(
+  uuid, text, text, jsonb, numeric, numeric, numeric
+) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.rpc_quote_manual_delivery_coupon(
+  uuid, text, text, jsonb, numeric, numeric, numeric
+) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.rpc_create_manual_delivery_order(
+  p_store_id uuid,
+  p_sale jsonb,
+  p_order jsonb,
+  p_coupon_code text DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, extensions, auth
+AS $function$
+DECLARE
+  v_sale jsonb := p_sale;
+  v_order jsonb := p_order;
+  v_quote jsonb;
+  v_items jsonb;
+  v_order_id text;
+  v_customer text;
+  v_phone text;
+  v_subtotal numeric(12,2);
+  v_delivery_fee numeric(12,2);
+  v_existing_product_discount numeric(12,2);
+  v_existing_delivery_discount numeric(12,2);
+  v_product_discount numeric(12,2);
+  v_delivery_discount numeric(12,2);
+  v_total numeric(12,2);
+  v_coupon_id text;
+  v_coupon_code text;
+  v_coupon_type text;
+  v_sale_result jsonb;
+  v_order_result jsonb;
+  v_hash text;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.vortex_user_has_store_access(p_store_id)
+     OR NOT public.vortex_user_has_permission(p_store_id, 'delivery.manage') THEN
+    RAISE EXCEPTION 'Acesso não autorizado para registrar delivery.';
+  END IF;
+  IF jsonb_typeof(v_sale) IS DISTINCT FROM 'object'
+     OR jsonb_typeof(v_order) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'Dados da venda ou do pedido inválidos.';
+  END IF;
+
+  v_order_id := NULLIF(btrim(COALESCE(v_sale->>'id', v_order->>'id')), '');
+  IF v_order_id IS NULL OR v_order_id IS DISTINCT FROM NULLIF(btrim(v_order->>'id'), '') THEN
+    RAISE EXCEPTION 'Os identificadores da venda e do pedido precisam ser iguais.';
+  END IF;
+
+  v_items := COALESCE(v_sale->'items', '[]'::jsonb);
+  IF v_items IS DISTINCT FROM COALESCE(v_order->'items', '[]'::jsonb) THEN
+    RAISE EXCEPTION 'Os itens da venda e do pedido não correspondem.';
+  END IF;
+
+  v_customer := COALESCE(v_sale->>'client', v_order->>'client', '');
+  v_phone := regexp_replace(
+    substring(v_customer from '\(([^()]*)\)$'),
+    '\D', '', 'g'
+  );
+  v_subtotal := COALESCE(NULLIF(v_sale->>'subtotal', '')::numeric, 0);
+  v_delivery_fee := COALESCE(NULLIF(v_sale->>'delivery_fee', '')::numeric, 0);
+  v_existing_product_discount := COALESCE(NULLIF(v_sale->>'discount', '')::numeric, 0);
+  v_existing_delivery_discount := COALESCE(NULLIF(v_sale->>'delivery_discount', '')::numeric, 0);
+
+  v_quote := public.vortex_calculate_delivery_coupon(
+    p_store_id, p_coupon_code, v_phone, v_items, v_delivery_fee,
+    v_existing_product_discount, v_existing_delivery_discount, 'manual', v_order_id
+  );
+
+  IF COALESCE((v_quote->>'coupon_applied')::boolean, false) THEN
+    v_coupon_id := v_quote->>'coupon_id';
+    v_coupon_code := v_quote->>'coupon_code';
+    v_coupon_type := v_quote->>'coupon_type';
+    v_product_discount := COALESCE((v_quote->>'product_discount')::numeric, 0);
+    v_delivery_discount := COALESCE((v_quote->>'delivery_discount')::numeric, 0);
+    v_hash := NULLIF(v_quote->>'customer_key_hash', '');
+  ELSE
+    v_product_discount := v_existing_product_discount;
+    v_delivery_discount := v_existing_delivery_discount;
+  END IF;
+
+  IF round(v_subtotal,2) <> round(COALESCE((v_quote->>'subtotal')::numeric, v_subtotal),2) THEN
+    RAISE EXCEPTION 'O subtotal informado não corresponde aos itens.';
+  END IF;
+  v_total := greatest(0, round(v_subtotal - v_product_discount + v_delivery_fee - v_delivery_discount, 2));
+
+  v_sale := v_sale || jsonb_build_object(
+    'subtotal', v_subtotal, 'discount', v_product_discount,
+    'delivery_fee', v_delivery_fee, 'delivery_discount', v_delivery_discount,
+    'total', v_total, 'coupon_code', v_coupon_code, 'coupon_type', v_coupon_type
+  );
+  v_order := v_order || jsonb_build_object(
+    'subtotal', v_subtotal, 'discount', v_product_discount,
+    'delivery_fee', v_delivery_fee, 'delivery_discount', v_delivery_discount,
+    'total', v_total, 'courier_due', COALESCE(v_sale->'courier_due', v_order->'courier_due'),
+    'coupon_code', v_coupon_code, 'coupon_type', v_coupon_type
+  );
+
+  -- As duas gravações e o resgate pertencem à mesma transação PostgreSQL.
+  v_sale_result := public.rpc_create_sale(p_store_id, v_sale);
+  v_order_result := public.rpc_create_kds_order(p_store_id, v_order);
+
+  IF COALESCE((v_sale_result->>'success')::boolean, false) IS DISTINCT FROM true
+     OR COALESCE((v_order_result->>'success')::boolean, false) IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'Não foi possível confirmar venda e pedido juntos.';
+  END IF;
+
+  IF v_coupon_id IS NOT NULL THEN
+    INSERT INTO public.vortex_discount_redemptions (
+      store_id, discount_kind, discount_id, discount_code, order_id, channel,
+      customer_key_hash, product_discount, delivery_discount
+    ) VALUES (
+      p_store_id, 'coupon', v_coupon_id, v_coupon_code, v_order_id, 'manual',
+      v_hash, v_product_discount, v_delivery_discount
+    )
+    ON CONFLICT (store_id, order_id, discount_kind, discount_id) DO NOTHING;
+  END IF;
+
+  RETURN jsonb_build_object(
+    'success', true, 'sale', v_sale_result, 'order', v_order_result,
+    'financials', jsonb_build_object(
+      'subtotal', v_subtotal, 'product_discount', v_product_discount,
+      'delivery_fee', v_delivery_fee, 'delivery_discount', v_delivery_discount,
+      'total', v_total, 'courier_due', COALESCE(v_sale->'courier_due', v_order->'courier_due')
+    ),
+    'coupon_code', v_coupon_code
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.rpc_create_manual_delivery_order(uuid, jsonb, jsonb, text)
+  FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.rpc_create_manual_delivery_order(uuid, jsonb, jsonb, text)
+  TO authenticated;
+
+COMMIT;

@@ -247,3 +247,4 @@ $function$;
 -- A aplicação gradual é intencional: a migração seguinte ativa os gatilhos
 -- de bloqueio somente depois que a Edge Function e o novo front-end estiverem publicados.
 
+COMMIT;

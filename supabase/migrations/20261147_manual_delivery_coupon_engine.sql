@@ -160,6 +160,7 @@ BEGIN
     WHERE store_id = p_store_id
       AND discount_kind = 'coupon'
       AND discount_id = COALESCE(v_coupon->>'id', v_code)
+      AND reversed_at IS NULL
       AND (v_order_id IS NULL OR order_id <> v_order_id);
 
     IF v_total_uses >= (v_coupon->>'maxUses')::integer THEN

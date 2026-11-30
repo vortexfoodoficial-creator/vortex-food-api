@@ -178,6 +178,7 @@ BEGIN
       AND discount_kind = 'coupon'
       AND discount_id = COALESCE(v_coupon->>'id', v_code)
       AND customer_key_hash = v_customer_hash
+      AND reversed_at IS NULL
       AND (v_order_id IS NULL OR order_id <> v_order_id);
 
     IF v_customer_uses >= (v_coupon->>'perCustomerLimit')::integer THEN

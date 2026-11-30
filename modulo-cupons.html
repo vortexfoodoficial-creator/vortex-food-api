@@ -328,7 +328,7 @@
       <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="promotionBenefit">Benefício</label><select id="promotionBenefit"><option value="percent">Percentual</option><option value="fixed">Valor fixo</option><option value="free_delivery">Entrega grátis</option></select></div><div class="form-group" style="flex:1;"><label for="promotionValue">Valor</label><input id="promotionValue" type="number" min="0" step=".01" value="10"></div></div>
       <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="promotionMinOrder">Pedido mínimo (R$)</label><input id="promotionMinOrder" type="number" min="0" step=".01" value="0"></div><div class="form-group" style="flex:1;"><label for="promotionOrderCount">Quantidade de pedidos</label><input id="promotionOrderCount" type="number" min="1" value="5"></div></div>
       <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="promotionStart">Início</label><input id="promotionStart" type="datetime-local"></div><div class="form-group" style="flex:1;"><label for="promotionEnd">Fim</label><input id="promotionEnd" type="datetime-local"></div></div>
-      <div class="form-group"><label for="promotionChannel">Canal</label><select id="promotionChannel"><option value="both">Todos</option><option value="manual">Pedido manual</option><option value="digital">Cardápio digital</option><option value="delivery">Delivery</option><option value="pickup">Retirada</option></select></div>
+      <div class="form-group"><label for="promotionChannel">Canal</label><select id="promotionChannel"><option value="both">Todos</option><option value="manual">Pedido manual</option><option value="digital">Cardápio digital</option><option value="delivery">Delivery</option></select></div>
       <div class="form-group"><label for="promotionDays">Dias da semana (0 = domingo)</label><input id="promotionDays" placeholder="Ex.: 1,2,3,4,5"></div>
       <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="promotionTimeStart">Horário inicial</label><input id="promotionTimeStart" type="time"></div><div class="form-group" style="flex:1;"><label for="promotionTimeEnd">Horário final</label><input id="promotionTimeEnd" type="time"></div></div>
       <div class="form-group"><label><input id="promotionActive" type="checkbox" checked style="width:auto;margin-right:8px;">Ativa</label></div>
@@ -749,15 +749,50 @@
     }
     async function savePromotion() {
       const previousPromotions = JSON.stringify(automaticPromotions);
-      const id=document.getElementById('editPromotionId').value;
-      const name=document.getElementById('promotionName').value.trim();
-      const type=document.getElementById('promotionType').value;
-      const benefit=document.getElementById('promotionBenefit').value;
-      const value=Number(document.getElementById('promotionValue').value)||0;
-      if(!name||(benefit!=='free_delivery'&&value<=0)){showNoticeModal('Confira os dados','Informe nome e benefício válido.','⚠️');return;}
-      const item={id:id||'p_'+Date.now(),name,type,benefit,value,minOrder:Number(document.getElementById('promotionMinOrder').value)||0,orderCount:Math.max(1,Number(document.getElementById('promotionOrderCount').value)||1),startsAt:document.getElementById('promotionStart').value||null,endsAt:document.getElementById('promotionEnd').value||null,channel:document.getElementById('promotionChannel').value,days:document.getElementById('promotionDays').value.trim(),timeStart:document.getElementById('promotionTimeStart').value,timeEnd:document.getElementById('promotionTimeEnd').value,active:document.getElementById('promotionActive').checked};
-      if(id) automaticPromotions=automaticPromotions.map(p=>String(p.id)===String(id)?{...p,...item}:p); else automaticPromotions.push(item);
-      try{await persistPromotions();closePromotionModal();showNoticeModal('Promoção salva','Regra sincronizada com a nuvem.','⚡');}catch(error){automaticPromotions=JSON.parse(previousPromotions);localStorage.setItem('vortex_automatic_promotions',previousPromotions);renderPromotions();showNoticeModal('Erro ao sincronizar',error.message||'Não foi possível salvar a promoção.','⚠️');}
+      const id = document.getElementById('editPromotionId').value;
+      const name = document.getElementById('promotionName').value.trim();
+      const type = document.getElementById('promotionType').value;
+      const benefit = document.getElementById('promotionBenefit').value;
+      const value = Number(document.getElementById('promotionValue').value) || 0;
+      const minOrder = Number(document.getElementById('promotionMinOrder').value) || 0;
+      const orderCount = Math.max(1, Number(document.getElementById('promotionOrderCount').value) || 1);
+      const startsAt = document.getElementById('promotionStart').value || null;
+      const endsAt = document.getElementById('promotionEnd').value || null;
+      const channel = document.getElementById('promotionChannel').value;
+      const days = document.getElementById('promotionDays').value.trim();
+      const timeStart = document.getElementById('promotionTimeStart').value;
+      const timeEnd = document.getElementById('promotionTimeEnd').value;
+      const invalidDays = days && days.split(',').some(day => !/^[0-6]$/.test(day.trim()));
+      const invalidDateRange = startsAt && endsAt && new Date(endsAt) <= new Date(startsAt);
+      const missingSchedule = type === 'schedule' && !days && !timeStart && !timeEnd;
+      const missingMinimum = type === 'minimum_order' && minOrder <= 0;
+      const unsupportedDigitalFreeDelivery = benefit === 'free_delivery' && channel === 'digital';
+      if (!name || (benefit !== 'free_delivery' && value <= 0) || minOrder < 0 ||
+          missingMinimum || missingSchedule || invalidDays || invalidDateRange ||
+          unsupportedDigitalFreeDelivery) {
+        const message = unsupportedDigitalFreeDelivery
+          ? 'Entrega grátis ainda não está disponível no cardápio digital porque esse fluxo não calcula a taxa.'
+          : 'Confira o nome, benefício, pedido mínimo, dias da semana e período de validade da promoção.';
+        showNoticeModal('Confira os dados', message, '⚠️');
+        return;
+      }
+      const item = {
+        id: id || 'p_' + Date.now(), name, type, benefit, value, minOrder, orderCount,
+        startsAt, endsAt, channel, days, timeStart, timeEnd,
+        active: document.getElementById('promotionActive').checked
+      };
+      if (id) automaticPromotions = automaticPromotions.map(p => String(p.id) === String(id) ? { ...p, ...item } : p);
+      else automaticPromotions.push(item);
+      try {
+        await persistPromotions();
+        closePromotionModal();
+        showNoticeModal('Promoção salva', 'Regra sincronizada com a nuvem.', '⚡');
+      } catch (error) {
+        automaticPromotions = JSON.parse(previousPromotions);
+        localStorage.setItem('vortex_automatic_promotions', previousPromotions);
+        renderPromotions();
+        showNoticeModal('Erro ao sincronizar', error.message || 'Não foi possível salvar a promoção.', '⚠️');
+      }
     }
     async function togglePromotion(id) { const previous=JSON.stringify(automaticPromotions);automaticPromotions=automaticPromotions.map(p=>String(p.id)===String(id)?{...p,active:!p.active}:p);try{await persistPromotions();}catch(error){automaticPromotions=JSON.parse(previous);localStorage.setItem('vortex_automatic_promotions',previous);renderPromotions();showNoticeModal('Erro',error.message||'Não foi possível atualizar.','⚠️');} }
     async function deletePromotion(id) { const previous=JSON.stringify(automaticPromotions);automaticPromotions=automaticPromotions.filter(p=>String(p.id)!==String(id));try{await persistPromotions();}catch(error){automaticPromotions=JSON.parse(previous);localStorage.setItem('vortex_automatic_promotions',previous);renderPromotions();showNoticeModal('Erro',error.message||'Não foi possível excluir.','⚠️');} }

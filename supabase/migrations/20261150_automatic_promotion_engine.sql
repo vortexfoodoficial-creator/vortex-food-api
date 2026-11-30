@@ -237,6 +237,23 @@ BEGIN
       v_product_discount := round(least(v_subtotal, v_subtotal * least(v_value, 100) / 100), 2);
     ELSIF v_benefit = 'fixed' THEN
       v_product_discount := round(least(v_subtotal, v_value), 2);
+    ELSIF v_benefit = 'delivery_percent' THEN
+      IF p_channel = 'digital' OR v_delivery_fee <= COALESCE(p_existing_delivery_discount, 0) THEN
+        CONTINUE;
+      END IF;
+      v_delivery_discount := round(
+        COALESCE(p_existing_delivery_discount, 0)
+        + (v_delivery_fee - COALESCE(p_existing_delivery_discount, 0))
+          * least(v_value, 100) / 100, 2
+      );
+    ELSIF v_benefit = 'delivery_fixed' THEN
+      IF p_channel = 'digital' OR v_delivery_fee <= COALESCE(p_existing_delivery_discount, 0) THEN
+        CONTINUE;
+      END IF;
+      v_delivery_discount := round(least(
+        v_delivery_fee,
+        COALESCE(p_existing_delivery_discount, 0) + v_value
+      ), 2);
     ELSIF v_benefit = 'free_delivery' THEN
       -- O checkout público ainda não possui taxa calculada; não simular entrega grátis.
       IF p_channel = 'digital' OR v_delivery_fee <= COALESCE(p_existing_delivery_discount, 0) THEN

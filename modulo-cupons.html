@@ -567,7 +567,7 @@
       const perCustomerLimit = parseInt(document.getElementById('couponPerCustomer').value) || null;
       const startsAt = document.getElementById('couponStartsAt').value || null;
       const selectedChannels = Array.from(document.getElementById('couponChannels').selectedOptions).map(option => option.value);
-      const channels = selectedChannels.length ? selectedChannels : ['manual','digital'];
+      const channels = selectedChannels;
       const stackable = document.getElementById('couponStackable').checked;
       const maxUses = parseInt(document.getElementById('couponMaxUses').value) || null;
       const expiration = document.getElementById('couponExpiration').value;
@@ -578,14 +578,16 @@
         (perCustomerLimit !== null && perCustomerLimit < 1);
       const invalidDateRange = startsAt && expiration && new Date(expiration) <= new Date(startsAt);
       const unsupportedDigitalFreeDelivery = type === 'free_delivery' && channels.includes('digital');
-      if (!code || (requiresValue && value <= 0) || invalidLimits || invalidDateRange ||
+      if (!code || channels.length === 0 || (requiresValue && value <= 0) || invalidLimits || invalidDateRange ||
           unsupportedDigitalFreeDelivery ||
           (type === 'product_discount' && !productId) ||
           (type === 'free_product' && !freeProductId) ||
           (type === 'bogo' && (!productId || !freeProductId))) {
         const message = unsupportedDigitalFreeDelivery
           ? 'Entrega grátis ainda não está disponível no cardápio digital. Desmarque esse canal e mantenha o cupom nos pedidos manuais.'
-          : 'Confira o código, os valores mínimos, os limites de uso, a validade e os produtos exigidos pelo benefício.';
+          : channels.length === 0
+            ? 'Selecione pelo menos um canal para este cupom.'
+            : 'Confira o código, os valores mínimos, os limites de uso, a validade e os produtos exigidos pelo benefício.';
         showNoticeModal('Atenção', message, '⚠️');
         return;
       }
@@ -772,13 +774,13 @@
       const invalidDateRange = startsAt && endsAt && new Date(endsAt) <= new Date(startsAt);
       const missingSchedule = type === 'schedule' && !days && !timeStart && !timeEnd;
       const missingMinimum = type === 'minimum_order' && minOrder <= 0;
-      const unsupportedDigitalFreeDelivery = benefit === 'free_delivery' && channel === 'digital';
+      const unsupportedDigitalFreeDelivery = benefit === 'free_delivery' && ['digital', 'both'].includes(channel);
       const unsupportedPickupChannel = channel === 'pickup';
       if (!name || (benefit !== 'free_delivery' && value <= 0) || minOrder < 0 ||
           missingMinimum || missingSchedule || invalidDays || invalidDateRange ||
           unsupportedDigitalFreeDelivery || unsupportedPickupChannel) {
         const message = unsupportedDigitalFreeDelivery
-          ? 'Entrega grátis ainda não está disponível no cardápio digital porque esse fluxo não calcula a taxa.'
+          ? 'Entrega grátis ainda não está disponível no cardápio digital. Para não prometer um benefício que o checkout não calcula, selecione apenas Delivery/pedidos manuais.'
           : unsupportedPickupChannel
             ? 'Promoções automáticas para retirada ainda não estão conectadas. Escolha um canal disponível.'
             : 'Confira o nome, benefício, pedido mínimo, dias da semana e período de validade da promoção.';

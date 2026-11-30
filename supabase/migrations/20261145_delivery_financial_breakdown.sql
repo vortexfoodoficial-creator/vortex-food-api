@@ -45,6 +45,7 @@ DECLARE
   v_items jsonb;
   v_items_total numeric := 0;
   v_client text;
+  v_customer_phone text;
   v_payment text;
   v_date date;
   v_time text;
@@ -73,6 +74,7 @@ BEGIN
   v_financial_status := COALESCE(NULLIF(p_sale->>'financial_status',''),'paid');
   v_items := COALESCE(p_sale->'items','[]'::jsonb);
   v_client := left(COALESCE(p_sale->>'client','Cliente Balcão'),180);
+  v_customer_phone := regexp_replace(COALESCE(p_sale->>'customer_phone',p_sale->>'customerPhone',''), '\D', '', 'g');
   v_payment := left(COALESCE(p_sale->>'pay_method',p_sale->>'payMethod',p_sale->>'paymentMethod','PIX'),80);
   v_date := COALESCE(NULLIF(p_sale->>'date','')::date,current_date);
   v_time := left(COALESCE(p_sale->>'time',to_char(now() AT TIME ZONE 'America/Sao_Paulo','HH24:MI')),20);
@@ -134,12 +136,12 @@ BEGIN
   INSERT INTO public.vortex_sales_history(
     store_id,id,display_id,client,channel,total,subtotal,discount,
     paymethod,pay_method,status,financial_status,date,time,items,
-    delivery_fee,delivery_discount,courier_due,coupon_code,coupon_type,updated_at
+    delivery_fee,delivery_discount,courier_due,coupon_code,coupon_type,customer_phone,updated_at
   ) VALUES (
     p_store_id,v_id,v_display_id,v_client,left(v_channel,80),
     v_total,v_subtotal,v_discount,v_payment,v_payment,
     v_status,v_financial_status,v_date,v_time,v_items,
-    v_delivery_fee,v_delivery_discount,v_courier_due,v_coupon_code,v_coupon_type,now()
+    v_delivery_fee,v_delivery_discount,v_courier_due,v_coupon_code,v_coupon_type,NULLIF(v_customer_phone,''),now()
   )
   ON CONFLICT (store_id,id) DO NOTHING;
 
@@ -160,6 +162,7 @@ BEGIN
        OR v_existing.courier_due IS DISTINCT FROM v_courier_due
        OR v_existing.coupon_code IS DISTINCT FROM v_coupon_code
        OR v_existing.coupon_type IS DISTINCT FROM v_coupon_type
+       OR v_existing.customer_phone IS DISTINCT FROM NULLIF(v_customer_phone,'')
        OR v_existing.pay_method IS DISTINCT FROM v_payment
        OR v_existing.date::text IS DISTINCT FROM v_date::text
        OR v_existing.time IS DISTINCT FROM v_time

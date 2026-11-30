@@ -54,7 +54,7 @@ async function sendOrder(){
  const name=el('name').value.trim(),phone=el('phone').value.trim(),cep=el('cep').value.trim(),street=el('street').value.trim(),number=el('number').value.trim(),neighborhood=el('neighborhood').value.trim(),payment=el('payment').value;
  const total=cart.reduce((sum,p)=>sum+p.qty*p.price,0),cash=Number(el('cash').value)||0,couponCode=String(el('coupon').value||'').trim().toUpperCase();
  if(!name||!phone||!street||!number||!neighborhood){alert('Preencha nome, WhatsApp, rua, número e bairro.');return;}
- if(payment==='Dinheiro'&&cash<total&&!couponCode){alert('Informe um valor para troco igual ou maior que o total.');return;}
+
  const address=street+', Nº '+number+' - '+neighborhood+(cep?' | CEP: '+cep:'')+(el('complement').value.trim()?' - '+el('complement').value.trim():'');
  const requestItems=cart.map(p=>({id:p.id,qty:p.qty}));
  requestId=getDeliveryRequestId({name,phone,address,payment,cash,couponCode,observation:el('obs').value.trim(),items:requestItems});
@@ -68,7 +68,7 @@ async function sendOrder(){
   if(result.error)throw result.error;
   const data=result.data;
   if(!data||data.success!==true||!/^\d{6}$/.test(String(data.code||'')))throw new Error(data?.message||'Não foi possível confirmar o código. Entre em contato com a loja antes de repetir o pedido.');
-  showConfirmation({code:String(data.code),displayId:data.display_id,total:data.total});
+  showConfirmation({code:String(data.code),displayId:data.display_id,total:data.total,discount:data.discount,coupon_code:data.coupon_code,promotion_name:data.promotion_name});
   try{
    sessionStorage.setItem('vortex_delivery_result_'+storeId,JSON.stringify({code:String(data.code),display_id:data.display_id,total:data.total}));
    sessionStorage.removeItem(requestStorageKey);
@@ -78,7 +78,7 @@ async function sendOrder(){
 }
 function showConfirmation(data){
  el('app').style.display='none';el('status').style.display='none';el('done').style.display='block';
- el('order').textContent='Pedido #'+data.displayId+' confirmado. Total: '+money(data.total);
+ el('order').textContent='Pedido #'+data.displayId+' confirmado. Total: '+money(data.total)+(Number(data.discount)>0?' · desconto aplicado: '+money(data.discount)+(data.promotion_name?' ('+data.promotion_name+')':data.coupon_code?' ('+data.coupon_code+')':''):'');
  el('code').textContent=data.code;
  if(storeWhatsapp.length>=10){const digits=storeWhatsapp.startsWith('55')?storeWhatsapp:'55'+storeWhatsapp;el('storeContact').innerHTML='Precisa falar com a loja? <a style="color:#f97316" target="_blank" rel="noopener" href="https://wa.me/'+digits+'">Abrir WhatsApp do estabelecimento</a>.';}
 }

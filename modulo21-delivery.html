@@ -614,7 +614,8 @@
 
     async function getPendingDeliveryOrderIdentity(fingerprint) {
       const storeId = String(window.VORTEX_ACTIVE_STORE_ID || '');
-      const storageKey = 'vortex_pending_delivery_order::' + storeId;
+      const userId = String(window.VORTEX_ACTIVE_USER_ID || '');
+      const storageKey = 'vortex_pending_delivery_order::' + storeId + '::' + userId;
       try {
         const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
         if (saved && saved.fingerprint === fingerprint && typeof saved.id === 'string' &&
@@ -660,7 +661,8 @@
 
     function clearPendingDeliveryOrderId() {
       const storeId = String(window.VORTEX_ACTIVE_STORE_ID || '');
-      try { sessionStorage.removeItem('vortex_pending_delivery_order::' + storeId); } catch (error) {}
+      const userId = String(window.VORTEX_ACTIVE_USER_ID || '');
+      try { sessionStorage.removeItem('vortex_pending_delivery_order::' + storeId + '::' + userId); } catch (error) {}
       pendingDeliveryOrder = null;
       pendingDeliveryIdentityPromise = null;
       pendingDeliveryIdentityPromiseFingerprint = null;
@@ -2926,6 +2928,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
 
       const orderFingerprint = JSON.stringify({
         storeId: String(window.VORTEX_ACTIVE_STORE_ID || ''),
+        userId: String(window.VORTEX_ACTIVE_USER_ID || ''),
         clientName, clientPhone, address: fullAddress,
         payment, paymentStatus,
         cashGiven: payment === 'Dinheiro' ? cashGivenVal : null,

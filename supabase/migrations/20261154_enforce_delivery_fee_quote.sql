@@ -1,4 +1,4 @@
--- VORTEX FUSION
+-- VORTEX FOOD
 -- Ativa a proteção de gravação de delivery manual depois que a Edge Function
 -- e o front-end que usa rpc_create_manual_delivery_order_with_quote estiverem publicados.
 -- Ordem de implantação: migrações 46–53 -> Edge Function/front-end -> esta migração.

@@ -136,6 +136,10 @@ BEGIN
     RAISE EXCEPTION 'Este cupom não pode ser combinado com outro desconto.';
   END IF;
 
+  IF NOT public.vortex_user_has_permission(p_store_id, 'pdv.discount') THEN
+    RAISE EXCEPTION 'Seu perfil não tem permissão para aplicar descontos neste pedido.';
+  END IF;
+
   v_customer_hash := CASE
     WHEN length(regexp_replace(COALESCE(p_customer_phone, ''), '\D', '', 'g')) >= 10
     THEN encode(digest(regexp_replace(p_customer_phone, '\D', '', 'g'), 'sha256'), 'hex')
@@ -243,8 +247,8 @@ BEGIN
       RAISE EXCEPTION 'Tipo de cupom ainda não suportado no pedido manual.';
   END CASE;
 
-  v_product_discount := least(v_subtotal, greatest(0, round(v_product_discount, 2)));
-  v_delivery_discount := least(v_delivery_fee, greatest(0, round(v_delivery_discount, 2)));
+  v_product_discount := least(v_subtotal, greatest(0, round(COALESCE(p_existing_product_discount, 0) + v_product_discount, 2)));
+  v_delivery_discount := least(v_delivery_fee, greatest(0, round(COALESCE(p_existing_delivery_discount, 0) + v_delivery_discount, 2)));
 
   RETURN jsonb_build_object(
     'success', true,
@@ -384,6 +388,15 @@ BEGIN
     'delivery_fee', v_delivery_fee, 'delivery_discount', v_delivery_discount,
     'total', v_total, 'coupon_code', v_coupon_code, 'coupon_type', v_coupon_type
   );
+  IF COALESCE(v_order->>'payment', v_order->>'payMethod', '') = 'Dinheiro' THEN
+    IF COALESCE(NULLIF(v_order->>'cashGiven', '')::numeric, NULLIF(v_order->>'cashgiven', '')::numeric, 0) < v_total THEN
+      RAISE EXCEPTION 'O valor em dinheiro informado é insuficiente para o total atualizado.';
+    END IF;
+    v_order := v_order || jsonb_build_object(
+      'change', round(COALESCE(NULLIF(v_order->>'cashGiven', '')::numeric, NULLIF(v_order->>'cashgiven', '')::numeric, 0) - v_total, 2)
+    );
+  END IF;
+
   v_order := v_order || jsonb_build_object(
     'subtotal', v_subtotal, 'discount', v_product_discount,
     'delivery_fee', v_delivery_fee, 'delivery_discount', v_delivery_discount,

@@ -1,4 +1,4 @@
--- VORTEX FUSION
+-- VORTEX FOOD
 -- Motor central de promoções automáticas: primeira compra, aniversário,
 -- agenda, pedido mínimo, fidelidade e canal. Cupons informados pelo cliente
 -- têm prioridade; não acumulamos uma promoção automática com um cupom.

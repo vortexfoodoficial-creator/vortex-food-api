@@ -2637,8 +2637,8 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
       const ref = document.getElementById('refInput').value.trim();
       const observation = document.getElementById('deliveryObsInput').value.trim();
 
-      if (!clientName || !clientPhone || !number || !street) {
-        showNoticeModal('Campos Obrigatórios', 'Preencha o Nome, Telefone, Rua e Número do cliente.', '⚠️');
+      if (!clientName || !clientPhone || !number || !street || !neighborhood) {
+        showNoticeModal('Campos Obrigatórios', 'Preencha Nome, Telefone, Rua, Número e Bairro do cliente para validar o endereço e a taxa de entrega.', '⚠️');
         return;
       }
       if (deliveryCart.length === 0) {

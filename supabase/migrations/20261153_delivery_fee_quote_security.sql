@@ -221,8 +221,8 @@ BEGIN
      OR round(v_sale_fee, 2) IS DISTINCT FROM round(v_quote.delivery_fee, 2)
      OR round(v_order_fee, 2) IS DISTINCT FROM round(v_quote.delivery_fee, 2)
      OR round(v_base_discount, 2) IS DISTINCT FROM round(v_quote.delivery_discount, 2)
-     OR v_sale_courier_due IS DISTINCT FROM v_quote.courier_due
-     OR v_order_courier_due IS DISTINCT FROM v_quote.courier_due THEN
+     OR round(v_sale_courier_due, 2) IS DISTINCT FROM round(v_quote.courier_due, 2)
+     OR round(v_order_courier_due, 2) IS DISTINCT FROM round(v_quote.courier_due, 2) THEN
     RAISE EXCEPTION 'Os valores da taxa ou do repasse foram alterados depois da cotação. Calcule novamente.';
   END IF;
 

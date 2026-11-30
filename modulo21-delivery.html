@@ -3125,3 +3125,69 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
             <script>window.onload = function() { window.print(); window.close(); }<\/script>
           </body>
         </html>
+      `);
+      printWin.document.close();
+    }
+
+    async function copyCourierLoginLink() {
+      const loginUrl = new URL('login.html', window.location.href).href;
+      let copied = false;
+
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(loginUrl);
+          copied = true;
+        } else {
+          const temporaryInput = document.createElement('textarea');
+          temporaryInput.value = loginUrl;
+          temporaryInput.setAttribute('readonly', '');
+          temporaryInput.style.position = 'fixed';
+          temporaryInput.style.opacity = '0';
+          document.body.appendChild(temporaryInput);
+          temporaryInput.select();
+          copied = document.execCommand('copy');
+          temporaryInput.remove();
+        }
+      } catch (error) {
+        copied = false;
+      }
+
+      const safeUrl = escapeDeliveryHtml(loginUrl);
+      if (copied) {
+        showNoticeModal('Link copiado com sucesso', 'Envie este endereço ao motoboy para que ele entre na tela oficial de login do Vortex Food:<br><strong style="word-break:break-all;">' + safeUrl + '</strong>', '🔗');
+      } else {
+        showNoticeModal('Link de acesso do motoboy', 'Não foi possível copiar automaticamente. Copie este endereço e envie ao motoboy:<br><strong style="word-break:break-all;">' + safeUrl + '</strong>', '🔗');
+      }
+    }
+
+    function showNoticeModal(title, desc, icon) {
+      document.getElementById('noticeIcon').innerText = icon || '🎉';
+      document.getElementById('noticeTitle').innerText = title;
+      document.getElementById('noticeDesc').innerHTML = desc;
+      document.getElementById('noticeModal').classList.add('active');
+    }
+
+    function closeNoticeModal() {
+      document.getElementById('noticeModal').classList.remove('active');
+    }
+
+    setInterval(() => {
+      document.getElementById('currentTimeHeader').innerText = new Date().toLocaleTimeString('pt-BR');
+    }, 1000);
+
+    setInterval(() => {
+      loadActiveOrders();
+    }, 6000);
+
+    window.onload = function() {
+      // A interface e os pedidos locais aparecem sem esperar o carregamento dos cadastros.
+      renderCatalog();
+      loadActiveOrders();
+      loadDispatchRoutes();
+      // Equipe/configurações são sincronizadas em paralelo, sem bloquear a tela inicial.
+      loadStoreSettings();
+      window.setInterval(loadDispatchRoutes,15000);
+    };
+  </script>
+</body>
+</html>

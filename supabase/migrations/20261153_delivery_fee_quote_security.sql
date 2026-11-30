@@ -130,19 +130,21 @@ BEGIN
     IF p_quote_id IS NOT NULL THEN
       v_address := regexp_replace(btrim(COALESCE(p_order->>'address', '')), '[[:space:]]+', ' ', 'g');
       v_subtotal := COALESCE(NULLIF(p_order->>'subtotal', '')::numeric, 0);
-      UPDATE public.vortex_delivery_fee_quotes
-      SET consumed_at = now(), order_id = v_order_id
-      WHERE id = p_quote_id
-        AND store_id = p_store_id
-        AND user_id = auth.uid()
-        AND quote_status IN ('ready', 'not_configured')
-        AND expires_at > now()
-        AND consumed_at IS NULL
-        AND address_hash = encode(digest(v_address, 'sha256'), 'hex')
-        AND round(subtotal, 2) = round(v_subtotal, 2)
-      RETURNING id INTO v_consumed_quote_id;
-      IF NOT FOUND THEN
-        RAISE EXCEPTION 'A cotação da entrega não é válida para este endereço ou já foi utilizada. Calcule novamente.';
+      -- Em uma repetição idempotente, a cotação já deve estar consumida
+      -- pelo mesmo pedido. Não tentar consumi-la novamente.
+      IF NOT EXISTS (
+        SELECT 1
+        FROM public.vortex_delivery_fee_quotes
+        WHERE id = p_quote_id
+          AND store_id = p_store_id
+          AND user_id = auth.uid()
+          AND quote_status IN ('ready', 'not_configured')
+          AND consumed_at IS NOT NULL
+          AND order_id = v_order_id
+          AND address_hash = encode(digest(v_address, 'sha256'), 'hex')
+          AND round(subtotal, 2) = round(v_subtotal, 2)
+      ) THEN
+        RAISE EXCEPTION 'A cotação informada não pertence a este pedido já registrado.';
       END IF;
     END IF;
 
@@ -245,6 +247,13 @@ BEGIN
   );
 END;
 $function$;
+
+REVOKE ALL ON FUNCTION public.rpc_create_manual_delivery_order_with_quote(
+  uuid, jsonb, jsonb, text, uuid
+) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.rpc_create_manual_delivery_order_with_quote(
+  uuid, jsonb, jsonb, text, uuid
+) TO authenticated, service_role;
 
 -- A aplicação gradual é intencional: a migração seguinte ativa os gatilhos
 -- de bloqueio somente depois que a Edge Function e o novo front-end estiverem publicados.

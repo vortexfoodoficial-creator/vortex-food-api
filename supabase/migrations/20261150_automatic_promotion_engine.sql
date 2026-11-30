@@ -170,7 +170,8 @@ BEGIN
     v_min_order := COALESCE(NULLIF(v_promo->>'minOrder', '')::numeric, 0);
     IF v_subtotal < v_min_order THEN CONTINUE; END IF;
 
-    IF v_type = 'first_purchase' AND v_previous_orders <> 0 THEN
+    IF v_type = 'first_purchase' AND (length(v_phone) < 10 OR v_previous_orders <> 0) THEN
+      -- Sem telefone verificável não é possível garantir que seja a primeira compra.
       CONTINUE;
     ELSIF v_type = 'birthday' AND NOT v_birthday_match THEN
       CONTINUE;

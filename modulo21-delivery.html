@@ -819,9 +819,20 @@
         });
         if (sequence !== deliveryFeeQuoteSequence) return false;
         const data = result.data || {};
-        if (data.code === 'delivery_fee_not_configured' || data.success !== true) {
-          throw new Error(data.message || 'Taxa não configurada para esta localização.');
+        if (data.code === 'delivery_fee_not_configured' || data.code === 'courier_distance_unavailable') {
+          deliveryPricing = {
+            status: 'not_configured',
+            deliveryFee: 0,
+            deliveryDiscount: 0,
+            courierDue: data.courier_due == null ? null : Number(data.courier_due) || 0,
+            distanceKm: data.distance_km == null ? null : Number(data.distance_km),
+            message: data.message || 'Taxa não configurada para esta localização.'
+          };
+          if (host) host.textContent = deliveryPricing.message + ' Nenhuma taxa será presumida.';
+          updateDeliveryTotalDisplay();
+          return false;
         }
+        if (data.success !== true) throw new Error(data.message || 'Taxa não configurada para esta localização.');
         if (result.error) throw result.error;
         deliveryPricing = {
           status: 'ready',
@@ -2786,12 +2797,20 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
 
       const feeReady = await refreshDeliveryFeeQuote(true);
       if (!feeReady) {
-        const needsManualAgreement = String(JSON.parse(localStorage.getItem('vortex_store_settings') || '{}').deliveryType || 'bairro') === 'combinar';
+        const currentSettings = JSON.parse(localStorage.getItem('vortex_store_settings') || '{}');
+        const needsManualAgreement = String(currentSettings.deliveryType || 'bairro') === 'combinar';
+        const courierNeedsDistance = String(currentSettings.courierPaymentMode || 'fixed') === 'per_km';
+        if (courierNeedsDistance && deliveryPricing.courierDue == null) {
+          showNoticeModal('Remuneração não calculada', 'Não é possível registrar este pedido enquanto a distância necessária para calcular o valor do entregador estiver indisponível. Confira o serviço de mapas e as faixas por KM.', '⚠️');
+          return;
+        }
         if (needsManualAgreement || !window.confirm('A taxa não está configurada para esta localização. Deseja registrar o pedido sem cobrar taxa de entrega?')) {
           showNoticeModal('Taxa de entrega não configurada', deliveryPricing.message || 'Confira as configurações de entrega antes de continuar.', '⚠️');
           return;
         }
-        deliveryPricing = { status: 'ready', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, message: 'Pedido registrado sem taxa de entrega por decisão da equipe.' };
+        const courierDue = deliveryPricing.courierDue;
+        const distanceKm = deliveryPricing.distanceKm;
+        deliveryPricing = { status: 'ready', deliveryFee: 0, deliveryDiscount: 0, courierDue, distanceKm, message: 'Pedido registrado sem taxa de entrega por decisão da equipe.' };
         const feeHost = document.getElementById('deliveryFeeSummary');
         if (feeHost) feeHost.textContent = deliveryPricing.message;
       }

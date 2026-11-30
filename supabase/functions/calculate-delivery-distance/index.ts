@@ -634,6 +634,47 @@ Deno.serve(async (req: Request) => {
         return respond(400, { error: "Informe o endereço e o subtotal válido do pedido." });
       }
 
+      // A cotação é registrada no servidor e vinculada à loja, ao usuário e ao endereço.
+      // A RPC de criação consome este registro uma única vez, sem confiar nos valores do navegador.
+      const quoteId = crypto.randomUUID();
+      const addressHashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(address));
+      const addressHash = Array.from(new Uint8Array(addressHashBytes))
+        .map((value) => value.toString(16).padStart(2, "0")).join("");
+      const { error: quoteCreateError } = await admin.from("vortex_delivery_fee_quotes").insert({
+        id: quoteId,
+        store_id: storeId,
+        user_id: userData.user.id,
+        address_hash: addressHash,
+        quote_status: "pending",
+        delivery_fee: 0,
+        delivery_discount: 0,
+        courier_due: null,
+        distance_km: null,
+        expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+      });
+      if (quoteCreateError) {
+        console.error("delivery fee quote insert:", quoteCreateError);
+        return respond(500, { error: "Não foi possível registrar a cotação segura da entrega. Tente novamente." });
+      }
+
+      const persistQuote = async (
+        quoteStatus: "ready" | "not_configured",
+        deliveryFee: number,
+        deliveryDiscount: number,
+        courierDue: number | null,
+        distanceKm: number | null,
+      ) => {
+        const { error } = await admin.from("vortex_delivery_fee_quotes").update({
+          quote_status: quoteStatus,
+          delivery_fee: deliveryFee,
+          delivery_discount: deliveryDiscount,
+          courier_due: courierDue,
+          distance_km: distanceKm,
+        }).eq("id", quoteId).eq("store_id", storeId).eq("user_id", userData.user.id);
+        if (error) throw error;
+        return quoteId;
+      };
+
       const parseMoney = (value: unknown): number | null => {
         if (value == null || value === "") return null;
         let raw = String(value).trim().replace(/[^0-9,.-]/g, "");
@@ -673,23 +714,25 @@ Deno.serve(async (req: Request) => {
         if (!originRaw) {
           const courierDue = courierDueForDistance(null);
           const code = courierMode === "per_km" ? "courier_distance_unavailable" : "delivery_fee_not_configured";
+          const savedQuoteId = await persistQuote("not_configured", 0, 0, courierDue, null);
           return respond(200, {
             success: false, code,
             message: courierMode === "per_km"
               ? "Cadastre o endereço completo do estabelecimento para calcular a remuneração por KM."
               : "Cadastre o endereço completo do estabelecimento para calcular a taxa por KM.",
-            courier_due: courierDue, distance_km: null,
+            courier_due: courierDue, distance_km: null, quote_id: savedQuoteId,
           });
         }
         if (!orsApiKey) {
           const courierDue = courierDueForDistance(null);
           const code = courierMode === "per_km" ? "courier_distance_unavailable" : "delivery_fee_not_configured";
+          const savedQuoteId = await persistQuote("not_configured", 0, 0, courierDue, null);
           return respond(200, {
             success: false, code,
             message: courierMode === "per_km"
               ? "Não foi possível calcular a distância necessária para definir a remuneração do entregador. Confira o serviço de mapas."
               : "A taxa por KM não pôde ser calculada porque o serviço de mapas não está configurado.",
-            courier_due: courierDue, distance_km: null,
+            courier_due: courierDue, distance_km: null, quote_id: savedQuoteId,
           });
         }
         try {
@@ -707,22 +750,24 @@ Deno.serve(async (req: Request) => {
           if (!Number.isFinite(meters) || meters <= 0) {
             const courierDue = courierDueForDistance(null);
             const code = courierMode === "per_km" ? "courier_distance_unavailable" : "delivery_fee_not_configured";
+            const savedQuoteId = await persistQuote("not_configured", 0, 0, courierDue, null);
             return respond(200, {
               success: false, code,
               message: courierMode === "per_km"
                 ? "Não foi encontrada uma rota viária para calcular a remuneração do entregador."
                 : "Não foi encontrada uma rota viária válida para calcular a taxa por KM.",
-              courier_due: courierDue, distance_km: null,
+              courier_due: courierDue, distance_km: null, quote_id: savedQuoteId,
             });
           }
           distanceKm = Math.ceil(meters / 10) / 100;
         } catch (error) {
           const courierDue = courierDueForDistance(null);
           const code = courierMode === "per_km" ? "courier_distance_unavailable" : "delivery_fee_not_configured";
+          const savedQuoteId = await persistQuote("not_configured", 0, 0, courierDue, null);
           return respond(200, {
             success: false, code,
             message: error instanceof Error ? error.message : "Não foi possível calcular a distância da entrega.",
-            courier_due: courierDue, distance_km: null,
+            courier_due: courierDue, distance_km: null, quote_id: savedQuoteId,
           });
         }
       }
@@ -751,12 +796,13 @@ Deno.serve(async (req: Request) => {
       }
       const courierDue = courierDueForDistance(distanceKm);
       if (deliveryFee == null) {
+        const savedQuoteId = await persistQuote("not_configured", 0, 0, courierDue, distanceKm);
         return respond(200, {
           success: false,
           code: "delivery_fee_not_configured",
           message: "Taxa não configurada para esta localização. Confira as regras de entrega nas Configurações.",
           delivery_fee: 0, delivery_discount: 0,
-          courier_due: courierDue, distance_km: distanceKm,
+          courier_due: courierDue, distance_km: distanceKm, quote_id: savedQuoteId,
         });
       }
 
@@ -764,6 +810,7 @@ Deno.serve(async (req: Request) => {
       const freeBySetting = settings.freeDelivery === true &&
         (freeDeliveryMin == null || subtotal >= freeDeliveryMin);
       const deliveryDiscount = freeBySetting ? deliveryFee : 0;
+      const savedQuoteId = await persistQuote("ready", deliveryFee, deliveryDiscount, courierDue, distanceKm);
 
       return respond(200, {
         success: true,
@@ -772,6 +819,7 @@ Deno.serve(async (req: Request) => {
         delivery_discount: deliveryDiscount,
         customer_delivery_charge: Math.max(0, deliveryFee - deliveryDiscount),
         courier_due: courierDue,
+        quote_id: savedQuoteId,
         location_precision: destinationLocation?.precision || null,
         location_source: destinationLocation?.source || null,
       });

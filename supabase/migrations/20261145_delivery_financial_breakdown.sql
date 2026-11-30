@@ -1,4 +1,4 @@
--- VORTEX FUSION: separa valores do pedido de delivery sem alterar o significado
+-- VORTEX FOOD: separa valores do pedido de delivery sem alterar o significado
 -- de subtotal/discount das vendas antigas.
 -- total = subtotal - desconto_produtos + taxa_entrega - desconto_entrega.
 -- courier_due é apenas o valor previsto ao entregador; o custo só entra no

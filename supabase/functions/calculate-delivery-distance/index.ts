@@ -564,10 +564,6 @@ Deno.serve(async (req: Request) => {
   if (!supabaseUrl || !anonKey || !serviceRoleKey) {
     return respond(500, { error: "A função de cálculo de distância não está configurada no Supabase." });
   }
-  if (!orsApiKey) {
-    return respond(503, { error: "O cálculo automático ainda não está ativado. Configure OPENROUTESERVICE_API_KEY nos segredos das Edge Functions." });
-  }
-
   const authorization = req.headers.get("Authorization");
   if (!authorization?.startsWith("Bearer ")) return respond(401, { error: "Entre novamente para calcular a rota." });
 
@@ -587,6 +583,9 @@ Deno.serve(async (req: Request) => {
     let body: Record<string, unknown>;
     try { body = await req.json(); }
     catch { return respond(400, { error: "Dados da rota inválidos." }); }
+    if (!orsApiKey && body.action !== "quote_customer_fee") {
+      return respond(503, { error: "O cálculo automático ainda não está ativado. Configure OPENROUTESERVICE_API_KEY nos segredos das Edge Functions." });
+    }
 
     const { data: context, error: contextError } = await caller.rpc("rpc_get_my_permissions");
     if (contextError || !context?.store_id || !Array.isArray(context.permissions)) {
@@ -658,6 +657,9 @@ Deno.serve(async (req: Request) => {
       let distanceKm: number | null = null;
       let destinationLocation: GeocodeLocation | null = null;
       if (deliveryType === "km") {
+        if (!orsApiKey) {
+          return respond(503, { error: "A taxa por KM precisa do segredo OPENROUTESERVICE_API_KEY configurado nas Edge Functions." });
+        }
         const originLocation = await geocode(originRaw, orsApiKey, settings, { role: "store_origin" });
         destinationLocation = await geocode(address, orsApiKey, settings, { role: "customer_destination" });
         const route = await orsRequest("/openrouteservice/v2/directions/" + ORS_PROFILE + "/json", orsApiKey, {

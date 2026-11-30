@@ -682,9 +682,11 @@
           body: { action: 'quote_customer_fee', address, neighborhood, subtotal }
         });
         if (sequence !== deliveryFeeQuoteSequence) return false;
-        if (result.error) throw result.error;
         const data = result.data || {};
-        if (data.success !== true) throw new Error(data.message || 'Não foi possível calcular a taxa de entrega.');
+        if (data.code === 'delivery_fee_not_configured' || data.success !== true) {
+          throw new Error(data.message || 'Taxa não configurada para esta localização.');
+        }
+        if (result.error) throw result.error;
         deliveryPricing = {
           status: 'ready',
           deliveryFee: Number(data.delivery_fee) || 0,

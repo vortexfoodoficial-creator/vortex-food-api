@@ -236,12 +236,14 @@
       <div class="search-filter-bar">
         <input type="text" id="couponSearchInput" class="search-input" placeholder="🔍 Buscar por código do cupom..." oninput="renderCoupons()">
       </div>
+      <p style="font-size:.78rem;color:var(--warning);margin:0 0 12px;">Cadastro e sincronização dos benefícios. A validação e aplicação nos pedidos ainda dependem da integração do motor central de descontos.</p>
 
       <div class="coupons-grid" id="couponsContainer"></div>
     </div>
     <div class="card-box" style="margin-top:18px;">
       <div class="card-title"><span>⚡ Promoções Automáticas</span><button class="btn-action btn-action-primary" style="width:auto;padding:8px 14px;" onclick="openPromotionModal()">➕ Nova Promoção</button></div>
       <p style="color:var(--text-muted);font-size:.82rem;margin:0 0 12px;">Configure regras de primeira compra, aniversário, horário, pedido mínimo, fidelidade e canal. As regras ficam salvas por estabelecimento.</p>
+      <p style="font-size:.78rem;color:var(--warning);margin:0 0 12px;">As regras ficam cadastradas e sincronizadas; sua aplicação automática no checkout será habilitada junto ao motor central de promoções.</p>
       <div class="coupons-grid" id="promotionsContainer"></div>
     </div>
   </main>
@@ -645,7 +647,7 @@
       c.status = c.status === 'active' ? 'inactive' : 'active';
       localStorage.setItem('vortex_coupons_catalog', JSON.stringify(coupons));
       try { await syncCouponsToCloud(); await renderCoupons(); }
-      catch (error) { localStorage.setItem('vortex_coupons_catalog', previous); showNoticeModal('Falha na sincronização', error.message || 'Não foi possível atualizar o cupom.', '⚠️'); }
+      catch (error) { localStorage.setItem('vortex_coupons_catalog', previous); await renderCoupons(); showNoticeModal('Falha na sincronização', error.message || 'Não foi possível atualizar o cupom.', '⚠️'); }
     }
 
     async function deleteCoupon(id) {
@@ -653,7 +655,7 @@
       let coupons = JSON.parse(previous).filter(c => String(c.id) !== String(id));
       localStorage.setItem('vortex_coupons_catalog', JSON.stringify(coupons));
       try { await syncCouponsToCloud(); await renderCoupons(); showNoticeModal('Removido', 'Cupom de desconto excluído.', '🗑️'); }
-      catch (error) { localStorage.setItem('vortex_coupons_catalog', previous); showNoticeModal('Falha na sincronização', error.message || 'Não foi possível excluir o cupom.', '⚠️'); }
+      catch (error) { localStorage.setItem('vortex_coupons_catalog', previous); await renderCoupons(); showNoticeModal('Falha na sincronização', error.message || 'Não foi possível excluir o cupom.', '⚠️'); }
     }
 
     let automaticPromotions = [];

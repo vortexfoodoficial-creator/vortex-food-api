@@ -710,9 +710,18 @@ Deno.serve(async (req: Request) => {
 
       const locations: GeocodeLocation[] = [];
       try {
+        // Geocodificações são independentes. Executar em pequenos lotes reduz
+        // a espera total sem disparar até 24 consultas simultâneas ao provedor.
         locations.push(await geocode(originRaw, orsApiKey, settings, { role: "store_origin" }));
-        for (let index = 0; index < addresses.length; index++) {
-          locations.push(await geocode(addresses[index], orsApiKey, settings, { role: "customer_destination", orderId: orderIds[index] }));
+        const batchSize = 4;
+        for (let offset = 0; offset < addresses.length; offset += batchSize) {
+          const batch = await Promise.all(addresses.slice(offset, offset + batchSize).map((address, batchIndex) =>
+            geocode(address, orsApiKey, settings, {
+              role: "customer_destination",
+              orderId: orderIds[offset + batchIndex]
+            })
+          ));
+          locations.push(...batch);
         }
       } catch (error) {
         return respond(422, { error: error instanceof Error ? error.message : "Não foi possível localizar os endereços." });

@@ -661,28 +661,60 @@ Deno.serve(async (req: Request) => {
         ) as any;
         return found ? parseMoney(found[amountKey]) : null;
       };
+      const courierDueForDistance = (km: number | null): number | null => {
+        if (courierMode === "fixed") return parseMoney(settings.courierPaymentFixedAmount);
+        if (courierMode === "neighborhood") return neighborhoodEntry(settings.courierPaymentNeighborhoodsData, "amount");
+        if (courierMode === "per_km") return km == null ? null : findRangeAmount(settings.courierPaymentKmRangesData, "amount", km);
+        return null;
+      };
 
       let distanceKm: number | null = null;
       let destinationLocation: GeocodeLocation | null = null;
       if (needsDistance) {
         if (!orsApiKey) {
-          return respond(503, { error: "O cálculo por quilometragem precisa do segredo OPENROUTESERVICE_API_KEY configurado nas Edge Functions." });
+          const courierDue = courierDueForDistance(null);
+          const code = courierMode === "per_km" ? "courier_distance_unavailable" : "delivery_fee_not_configured";
+          return respond(200, {
+            success: false, code,
+            message: courierMode === "per_km"
+              ? "Não foi possível calcular a distância necessária para definir a remuneração do entregador. Confira o serviço de mapas."
+              : "A taxa por KM não pôde ser calculada porque o serviço de mapas não está configurado.",
+            courier_due: courierDue, distance_km: null,
+          });
         }
-        const originLocation = await geocode(originRaw, orsApiKey, settings, { role: "store_origin" });
-        destinationLocation = await geocode(address, orsApiKey, settings, { role: "customer_destination" });
-        const route = await orsRequest("/openrouteservice/v2/directions/" + ORS_PROFILE + "/json", orsApiKey, {
-          method: "POST",
-          body: JSON.stringify({
-            coordinates: [originLocation.coordinates, destinationLocation.coordinates],
-            instructions: false,
-            units: "m",
-          }),
-        });
-        const meters = Number(route?.routes?.[0]?.summary?.distance);
-        if (!Number.isFinite(meters) || meters <= 0) {
-          return respond(422, { error: "Não foi encontrada uma rota viária válida para calcular a taxa." });
+        try {
+          const originLocation = await geocode(originRaw, orsApiKey, settings, { role: "store_origin" });
+          destinationLocation = await geocode(address, orsApiKey, settings, { role: "customer_destination" });
+          const route = await orsRequest("/openrouteservice/v2/directions/" + ORS_PROFILE + "/json", orsApiKey, {
+            method: "POST",
+            body: JSON.stringify({
+              coordinates: [originLocation.coordinates, destinationLocation.coordinates],
+              instructions: false,
+              units: "m",
+            }),
+          });
+          const meters = Number(route?.routes?.[0]?.summary?.distance);
+          if (!Number.isFinite(meters) || meters <= 0) {
+            const courierDue = courierDueForDistance(null);
+            const code = courierMode === "per_km" ? "courier_distance_unavailable" : "delivery_fee_not_configured";
+            return respond(200, {
+              success: false, code,
+              message: courierMode === "per_km"
+                ? "Não foi encontrada uma rota viária para calcular a remuneração do entregador."
+                : "Não foi encontrada uma rota viária válida para calcular a taxa por KM.",
+              courier_due: courierDue, distance_km: null,
+            });
+          }
+          distanceKm = Math.ceil(meters / 10) / 100;
+        } catch (error) {
+          const courierDue = courierDueForDistance(null);
+          const code = courierMode === "per_km" ? "courier_distance_unavailable" : "delivery_fee_not_configured";
+          return respond(200, {
+            success: false, code,
+            message: error instanceof Error ? error.message : "Não foi possível calcular a distância da entrega.",
+            courier_due: courierDue, distance_km: null,
+          });
         }
-        distanceKm = Math.ceil(meters / 10) / 100;
       }
       let deliveryFee: number | null = null;
       if (deliveryType === "km") {
@@ -707,12 +739,14 @@ Deno.serve(async (req: Request) => {
       if (deliveryType !== "combinar" && deliveryFee == null) {
         deliveryFee = parseMoney(settings.defaultDeliveryFee);
       }
+      const courierDue = courierDueForDistance(distanceKm);
       if (deliveryFee == null) {
-        return respond(422, {
+        return respond(200, {
           success: false,
           code: "delivery_fee_not_configured",
           message: "Taxa não configurada para esta localização. Confira as regras de entrega nas Configurações.",
-          distance_km: distanceKm,
+          delivery_fee: 0, delivery_discount: 0,
+          courier_due: courierDue, distance_km: distanceKm,
         });
       }
 
@@ -720,15 +754,6 @@ Deno.serve(async (req: Request) => {
       const freeBySetting = settings.freeDelivery === true &&
         (freeDeliveryMin == null || subtotal >= freeDeliveryMin);
       const deliveryDiscount = freeBySetting ? deliveryFee : 0;
-
-      let courierDue: number | null = null;
-      if (courierMode === "fixed") {
-        courierDue = parseMoney(settings.courierPaymentFixedAmount);
-      } else if (courierMode === "neighborhood") {
-        courierDue = neighborhoodEntry(settings.courierPaymentNeighborhoodsData, "amount");
-      } else if (courierMode === "per_km") {
-        courierDue = distanceKm == null ? null : findRangeAmount(settings.courierPaymentKmRangesData, "amount", distanceKm);
-      }
 
       return respond(200, {
         success: true,

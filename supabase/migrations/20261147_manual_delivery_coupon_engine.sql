@@ -295,7 +295,7 @@ BEGIN
   RETURN public.vortex_calculate_delivery_coupon(
     p_store_id, p_coupon_code, p_customer_phone, p_items, p_delivery_fee,
     p_existing_product_discount, p_existing_delivery_discount, 'manual', NULL
-  );
+  ) - 'customer_key_hash';
 END;
 $function$;
 

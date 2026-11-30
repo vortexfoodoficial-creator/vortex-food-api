@@ -573,11 +573,14 @@
       const status = document.getElementById('couponStatus').value;
 
       const requiresValue = !['free_delivery','free_product','bogo'].includes(type);
-      if (!code || (requiresValue && value <= 0) ||
+      const invalidLimits = minOrder < 0 || (maxUses !== null && maxUses < 1) ||
+        (perCustomerLimit !== null && perCustomerLimit < 1);
+      const invalidDateRange = startsAt && expiration && new Date(expiration) <= new Date(startsAt);
+      if (!code || (requiresValue && value <= 0) || invalidLimits || invalidDateRange ||
           (type === 'product_discount' && !productId) ||
           (type === 'free_product' && !freeProductId) ||
           (type === 'bogo' && (!productId || !freeProductId))) {
-        showNoticeModal('Atenção', 'Confira o código, o valor e os produtos exigidos pelo tipo de benefício.', '⚠️');
+        showNoticeModal('Atenção', 'Confira o código, os valores mínimos, os limites de uso, a validade e os produtos exigidos pelo benefício.', '⚠️');
         return;
       }
 

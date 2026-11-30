@@ -212,9 +212,8 @@ EXECUTE FUNCTION public.vortex_require_secure_manual_delivery_quote();
 REVOKE ALL ON FUNCTION public.vortex_require_secure_manual_delivery_quote()
   FROM PUBLIC, anon, authenticated;
 
--- Impede contornar a validação chamando diretamente a RPC antiga.
-REVOKE ALL ON FUNCTION public.rpc_create_manual_delivery_order(uuid, jsonb, jsonb, text)
-  FROM PUBLIC, anon, authenticated;
+-- A RPC antiga mantém sua ACL original, mas os gatilhos acima bloqueiam
+-- qualquer nova gravação manual sem o sinal transacional da cotação validada.
 REVOKE ALL ON FUNCTION public.rpc_create_manual_delivery_order_with_quote(uuid, jsonb, jsonb, text, uuid)
   FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.rpc_create_manual_delivery_order_with_quote(uuid, jsonb, jsonb, text, uuid)

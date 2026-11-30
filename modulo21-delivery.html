@@ -233,7 +233,6 @@
         <h1>Delivery & Logística Inteligente</h1>
       </div>
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:flex-end;">
-        <button class="btn-secondary" type="button" onclick="copyCourierLoginLink()">🔗 Copiar link de acesso ao login</button>
         <div style="font-size: 0.9rem; color: var(--text-muted);">
           🕒 <span id="currentTimeHeader">--:--:--</span>
         </div>
@@ -254,6 +253,9 @@
           <button class="btn-secondary" onclick="openCourierPayoutModal()">💰 Financeiro dos Motoboys</button>
           <span style="font-size:.76rem;color:var(--text-muted);max-width:290px;line-height:1.4;">Para cadastrar novos entregadores, acesse o menu <a href="modulo9-equipe.html" style="color:var(--primary);font-weight:700;text-decoration:underline;">Equipe & Permissões</a>.</span>
         </div>
+      </div>
+      <div style="display:flex;justify-content:flex-end;margin:8px 0 14px;">
+        <button class="btn-secondary" type="button" onclick="copyCourierLoginLink()">🔗 Copiar link de acesso ao login do motoboy</button>
       </div>
       <div style="display: flex; gap: 12px; flex-wrap: wrap; align-items: center; margin-bottom: 12px;">
         <div style="flex: 1; min-width: 220px;">
@@ -1416,11 +1418,15 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
       const host = document.getElementById('dispatchRoutesList');
       const summary = document.getElementById('dispatchRoutesSummary');
       const permissions = window.VORTEX_AUTH_CONTEXT?.permissions || [];
+      const panel = document.getElementById('dispatchRoutesPanel');
       if (!permissions.includes('delivery.dispatch_view')) {
-        const panel = document.getElementById('dispatchRoutesPanel');
-        if (panel) panel.style.display = 'none';
+        // O contexto de permissões pode chegar depois do window.onload.
+        // Não esconda permanentemente a central: o polling tentará novamente
+        // assim que a sessão terminar de carregar.
+        if (summary) summary.textContent = 'Aguardando autorização para carregar as rotas...';
         return;
       }
+      if (panel) panel.style.display = '';
       if (dispatchRoutesFetchInFlight || !window.VortexDelivery?.fetchDispatchRoutes) return;
       dispatchRoutesFetchInFlight = true;
       try {

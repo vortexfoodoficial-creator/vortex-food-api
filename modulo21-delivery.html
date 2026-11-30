@@ -3035,8 +3035,8 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         if (!atomicResult.data || atomicResult.data.success !== true) throw new Error("A venda e o pedido não foram confirmados juntos.");
         newSaleRecord.cloudSyncPending = false;
         newOrder.cloudSyncPending = false;
-        delete newSaleRecord.syncError;
-        delete newOrder.syncError;
+        newSaleRecord.syncError = null;
+        newOrder.syncError = null;
         const finalFinancials = atomicResult.data.financials || {};
         if (Number.isFinite(Number(finalFinancials.total))) {
           newSaleRecord.total = Number(finalFinancials.total);

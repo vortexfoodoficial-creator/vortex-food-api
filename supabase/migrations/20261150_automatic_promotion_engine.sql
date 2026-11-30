@@ -93,6 +93,9 @@ BEGIN
   v_subtotal := round(v_subtotal, 2);
 
   v_phone := regexp_replace(COALESCE(p_customer_phone, ''), '\D', '', 'g');
+  IF length(v_phone) IN (12, 13) AND left(v_phone, 2) = '55' THEN
+    v_phone := substr(v_phone, 3);
+  END IF;
   v_customer_hash := CASE
     WHEN length(v_phone) >= 10 THEN encode(digest(v_phone, 'sha256'), 'hex')
     ELSE NULL
@@ -115,7 +118,7 @@ BEGIN
       SELECT EXISTS (
         SELECT 1
         FROM jsonb_array_elements(v_customers) AS c(value)
-        WHERE regexp_replace(COALESCE(c.value->>'phone', ''), '\D', '', 'g') = v_phone
+        WHERE right(regexp_replace(COALESCE(c.value->>'phone', ''), '\D', '', 'g'), length(v_phone)) = v_phone
           AND NULLIF(c.value->>'birthdate', '') IS NOT NULL
           AND extract(month FROM (c.value->>'birthdate')::date) = extract(month FROM v_now_local)
           AND extract(day FROM (c.value->>'birthdate')::date) = extract(day FROM v_now_local)

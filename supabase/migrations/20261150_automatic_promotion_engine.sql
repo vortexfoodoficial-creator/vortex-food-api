@@ -513,6 +513,10 @@ DECLARE
   v_promotion_name text;
   v_hash text;
 BEGIN
+  -- A autorização temporária permite que os gatilhos de segurança reconheçam
+  -- esta chamada como checkout público validado. A venda é inserida antes do KDS.
+  PERFORM set_config('vortex.public_delivery_checkout_validated', '1', true);
+
   -- O checkout legado valida o dinheiro antes de conhecer o desconto. Para
   -- pagamentos em espécie, cria-se provisoriamente como Pix e o valor real é
   -- validado e gravado abaixo, depois do cálculo do benefício na mesma transação.

@@ -227,7 +227,7 @@ BEGIN
 
     v_benefit := COALESCE(v_promo->>'benefit', 'percent');
     v_value := COALESCE(NULLIF(v_promo->>'value', '')::numeric, 0);
-    IF v_benefit IN ('percent', 'fixed') AND v_value <= 0 THEN
+    IF v_benefit IN ('percent', 'fixed', 'delivery_percent', 'delivery_fixed') AND v_value <= 0 THEN
       CONTINUE;
     END IF;
     v_product_discount := 0;

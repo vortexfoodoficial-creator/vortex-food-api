@@ -3031,11 +3031,11 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         newOrder.items = sharedItems;
         const localSales = JSON.parse(localStorage.getItem("vortex_sales_history") || "[]");
         const localSaleIndex = localSales.findIndex(item => String(item.id) === String(technicalId));
-        if (localSaleIndex >= 0) localSales[localSaleIndex] = { ...localSales[localSaleIndex], ...newSaleRecord };
+        if (localSaleIndex >= 0) localSales[localSaleIndex] = { ...newSaleRecord, ...localSales[localSaleIndex] };
         localStorage.setItem("vortex_sales_history", JSON.stringify(localSales));
         const localOrders = readLocalKdsOrders();
         const localOrderIndex = localOrders.findIndex(item => String(item.id) === String(technicalId));
-        if (localOrderIndex >= 0) localOrders[localOrderIndex] = { ...localOrders[localOrderIndex], ...newOrder };
+        if (localOrderIndex >= 0) localOrders[localOrderIndex] = { ...newOrder, ...localOrders[localOrderIndex] };
         saveLocalKdsOrders(localOrders);
         const client = getDeliverySupabaseClient();
         if (!client) throw new Error("Supabase não inicializado.");

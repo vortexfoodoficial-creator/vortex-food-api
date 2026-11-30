@@ -609,6 +609,8 @@
     };
     let deliveryFeeQuoteSequence = 0;
     let pendingDeliveryOrder = null;
+    let pendingDeliveryIdentityPromise = null;
+    let pendingDeliveryIdentityPromiseFingerprint = null;
 
     async function getPendingDeliveryOrderIdentity(fingerprint) {
       const storeId = String(window.VORTEX_ACTIVE_STORE_ID || '');
@@ -624,26 +626,44 @@
       if (pendingDeliveryOrder && pendingDeliveryOrder.fingerprint === fingerprint) {
         return pendingDeliveryOrder;
       }
-      const now = new Date();
-      const identity = {
-        id: 'deliv_' + (window.crypto && typeof window.crypto.randomUUID === 'function'
-          ? window.crypto.randomUUID()
-          : Date.now().toString(36) + '_' + Math.random().toString(36).slice(2) + '_' + Math.random().toString(36).slice(2)),
-        displayId: await getNextGlobalOrderNumber(),
-        date: getLocalDateStr(now),
-        dateFormatted: now.toLocaleDateString('pt-BR'),
-        time: now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-        fingerprint
-      };
-      pendingDeliveryOrder = identity;
-      try { sessionStorage.setItem(storageKey, JSON.stringify(identity)); } catch (error) {}
-      return identity;
+      if (pendingDeliveryIdentityPromise && pendingDeliveryIdentityPromiseFingerprint === fingerprint) {
+        return await pendingDeliveryIdentityPromise;
+      }
+
+      const identityPromise = (async () => {
+        const now = new Date();
+        const identity = {
+          id: 'deliv_' + (window.crypto && typeof window.crypto.randomUUID === 'function'
+            ? window.crypto.randomUUID()
+            : Date.now().toString(36) + '_' + Math.random().toString(36).slice(2) + '_' + Math.random().toString(36).slice(2)),
+          displayId: await getNextGlobalOrderNumber(),
+          date: getLocalDateStr(now),
+          dateFormatted: now.toLocaleDateString('pt-BR'),
+          time: now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+          fingerprint
+        };
+        pendingDeliveryOrder = identity;
+        try { sessionStorage.setItem(storageKey, JSON.stringify(identity)); } catch (error) {}
+        return identity;
+      })();
+      pendingDeliveryIdentityPromise = identityPromise;
+      pendingDeliveryIdentityPromiseFingerprint = fingerprint;
+      try {
+        return await identityPromise;
+      } finally {
+        if (pendingDeliveryIdentityPromise === identityPromise) {
+          pendingDeliveryIdentityPromise = null;
+          pendingDeliveryIdentityPromiseFingerprint = null;
+        }
+      }
     }
 
     function clearPendingDeliveryOrderId() {
       const storeId = String(window.VORTEX_ACTIVE_STORE_ID || '');
       try { sessionStorage.removeItem('vortex_pending_delivery_order::' + storeId); } catch (error) {}
       pendingDeliveryOrder = null;
+      pendingDeliveryIdentityPromise = null;
+      pendingDeliveryIdentityPromiseFingerprint = null;
     }
 
     function parseDeliveryCurrency(value) {

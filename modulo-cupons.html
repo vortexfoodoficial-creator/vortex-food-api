@@ -351,6 +351,25 @@
 
   <script>
     const defaultCoupons = [];
+    let couponUsageCounts = {};
+    let couponUsageAvailable = false;
+
+    async function loadCouponUsageCounts() {
+      couponUsageCounts = {};
+      couponUsageAvailable = false;
+      try {
+        const client = typeof getSupabase === 'function' ? getSupabase() : null;
+        const storeId = window.VORTEX_ACTIVE_STORE_ID;
+        if (!client || !storeId) return false;
+        const result = await client.rpc('rpc_get_coupon_usage', { p_store_id: storeId });
+        if (result.error || !result.data || typeof result.data !== 'object') return false;
+        couponUsageCounts = result.data;
+        couponUsageAvailable = true;
+        return true;
+      } catch (error) {
+        return false;
+      }
+    }
 
     function toggleMenu() {
       document.getElementById('sidebar').classList.toggle('open');
@@ -404,6 +423,7 @@
       } catch (e) {}
 
       let coupons = getCoupons();
+      await loadCouponUsageCounts();
       const search = document.getElementById('couponSearchInput').value.toUpperCase().trim();
       const container = document.getElementById('couponsContainer');
       container.innerHTML = '';
@@ -418,7 +438,8 @@
       } else {
         filtered.forEach(c => {
           if (c.status === 'active') activeCount++;
-          totalRedeemed += c.usedCount || 0;
+          const realUsageCount = couponUsageAvailable ? Number(couponUsageCounts[String(c.id)] || 0) : null;
+          if (realUsageCount != null) totalRedeemed += realUsageCount;
 
           const typeLabels = { percent: 'Desconto percentual', fixed: 'Desconto fixo', free_delivery: 'Entrega grátis', product_discount: 'Desconto em produto', free_product: 'Produto grátis', bogo: 'Compre X e leve Y' };
           let discountStr = typeLabels[c.type] || 'Benefício configurado';
@@ -426,7 +447,9 @@
           else if (c.type === 'fixed') discountStr += ' · ' + Number(c.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
           else if (c.type === 'bogo') discountStr += ' · ' + (c.buyQty || 1) + ' compra(m), ' + (c.getQty || 1) + ' benefício(s)';
           let minOrderStr = c.minOrder > 0 ? `R$ ${parseFloat(c.minOrder).toFixed(2).replace('.', ',')}` : 'Sem mínimo';
-          let usesStr = c.maxUses ? `${c.usedCount || 0} / ${c.maxUses}` : `${c.usedCount || 0} (Ilimitado)`;
+          let usesStr = couponUsageAvailable
+            ? (c.maxUses ? `${realUsageCount} / ${c.maxUses}` : `${realUsageCount} (Ilimitado)`)
+            : (c.maxUses ? `Limite: ${c.maxUses} (contagem indisponível)` : 'Ilimitado (contagem indisponível)');
           let expStr = c.expiration ? new Date(c.expiration).toLocaleString('pt-BR') : 'Sem expiração';
 
           container.innerHTML += `
@@ -464,7 +487,7 @@
 
       document.getElementById('statTotalCoupons').innerText = coupons.length;
       document.getElementById('statActiveCoupons').innerText = activeCount;
-      document.getElementById('statTotalRedeemed').innerText = totalRedeemed;
+      document.getElementById('statTotalRedeemed').innerText = couponUsageAvailable ? totalRedeemed : '—';
     }
 
     function updateValueLabel() {

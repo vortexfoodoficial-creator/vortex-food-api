@@ -608,6 +608,38 @@
       message: 'Informe o endereço para calcular a taxa.'
     };
     let deliveryFeeQuoteSequence = 0;
+    let pendingDeliveryOrderId = null;
+    let pendingDeliveryOrderFingerprint = null;
+
+    function getPendingDeliveryOrderId(fingerprint) {
+      const storeId = String(window.VORTEX_ACTIVE_STORE_ID || '');
+      const storageKey = 'vortex_pending_delivery_order::' + storeId;
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
+        if (saved && saved.fingerprint === fingerprint && typeof saved.id === 'string' && saved.id) {
+          pendingDeliveryOrderId = saved.id;
+          pendingDeliveryOrderFingerprint = fingerprint;
+          return saved.id;
+        }
+      } catch (error) {}
+      if (pendingDeliveryOrderId && pendingDeliveryOrderFingerprint === fingerprint) {
+        return pendingDeliveryOrderId;
+      }
+      const id = 'deliv_' + (window.crypto && typeof window.crypto.randomUUID === 'function'
+        ? window.crypto.randomUUID()
+        : Date.now().toString(36) + '_' + Math.random().toString(36).slice(2) + '_' + Math.random().toString(36).slice(2));
+      pendingDeliveryOrderId = id;
+      pendingDeliveryOrderFingerprint = fingerprint;
+      try { sessionStorage.setItem(storageKey, JSON.stringify({ id, fingerprint })); } catch (error) {}
+      return id;
+    }
+
+    function clearPendingDeliveryOrderId() {
+      const storeId = String(window.VORTEX_ACTIVE_STORE_ID || '');
+      try { sessionStorage.removeItem('vortex_pending_delivery_order::' + storeId); } catch (error) {}
+      pendingDeliveryOrderId = null;
+      pendingDeliveryOrderFingerprint = null;
+    }
 
     function parseDeliveryCurrency(value) {
       if (value == null || value === '') return null;
@@ -2867,13 +2899,19 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
       if (complement) fullAddress += ' | ' + complement;
       if (ref) fullAddress += ' | Ref: ' + ref;
 
+      const orderFingerprint = JSON.stringify({
+        storeId: String(window.VORTEX_ACTIVE_STORE_ID || ''),
+        clientName, clientPhone, address: fullAddress,
+        payment, paymentStatus,
+        cashGiven: payment === 'Dinheiro' ? cashGivenVal : null,
+        observation, couponCode,
+        items: deliveryCart
+      });
+      const technicalId = getPendingDeliveryOrderId(orderFingerprint);
       const now = new Date();
       const todayDateStr = getLocalDateStr(now);
       const dateFormatted = now.toLocaleDateString('pt-BR');
       const timeStr = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      const technicalId = 'deliv_' + (window.crypto && typeof window.crypto.randomUUID === 'function'
-        ? window.crypto.randomUUID()
-        : Date.now().toString(36) + '_' + Math.random().toString(36).slice(2) + '_' + Math.random().toString(36).slice(2));
       const displaySeqNumber = await getNextGlobalOrderNumber();
 
       const newSaleRecord = {
@@ -2901,7 +2939,9 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         items: [...deliveryCart]
       };
       const salesHistory = JSON.parse(localStorage.getItem('vortex_sales_history') || '[]');
-      salesHistory.unshift(newSaleRecord);
+      const existingSaleIndex = salesHistory.findIndex(item => String(item.id) === String(technicalId));
+      if (existingSaleIndex >= 0) salesHistory[existingSaleIndex] = { ...salesHistory[existingSaleIndex], ...newSaleRecord };
+      else salesHistory.unshift(newSaleRecord);
       localStorage.setItem('vortex_sales_history', JSON.stringify(salesHistory));
 
       const newOrder = {
@@ -2936,7 +2976,9 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
       };
 
       const kdsOrders = readLocalKdsOrders();
-      kdsOrders.unshift(newOrder);
+      const existingKdsIndex = kdsOrders.findIndex(item => String(item.id) === String(technicalId));
+      if (existingKdsIndex >= 0) kdsOrders[existingKdsIndex] = { ...kdsOrders[existingKdsIndex], ...newOrder };
+      else kdsOrders.unshift(newOrder);
       saveLocalKdsOrders(kdsOrders);
 
       let cloudSuccess = true;
@@ -3022,26 +3064,41 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         cloudErrorMsg = error.message || String(error);
       }
 
-      deliveryCart = [];
-      appliedDeliveryCoupon = null;
-      appliedAutomaticPromotion = null;
-      const couponField = document.getElementById("deliveryCouponCode");
-      if (couponField) couponField.value = "";
-      const couponFeedback = document.getElementById("deliveryCouponFeedback");
-      if (couponFeedback) couponFeedback.textContent = "";
-      rawCashGiven = 0;
-      deliveryPricing = { status: 'pending', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, quoteId: null, message: 'Informe o endereço para calcular a taxa.' };
-      ['clientNameInput','clientPhoneInput','cepInput','streetNumberInput','streetInput','neighborhoodInput','cityInput','stateInput','complementInput','refInput','deliveryObsInput','cashGivenInput'].forEach(id => {
-        const field = document.getElementById(id);
-        if (field) field.value = '';
-      });
-      renderDeliveryCart();
-      loadActiveOrders();
-
       if (cloudSuccess) {
+        clearPendingDeliveryOrderId();
+        deliveryCart = [];
+        appliedDeliveryCoupon = null;
+        appliedAutomaticPromotion = null;
+        const couponField = document.getElementById("deliveryCouponCode");
+        if (couponField) couponField.value = "";
+        const couponFeedback = document.getElementById("deliveryCouponFeedback");
+        if (couponFeedback) couponFeedback.textContent = "";
+        rawCashGiven = 0;
+        deliveryPricing = { status: 'pending', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, quoteId: null, message: 'Informe o endereço para calcular a taxa.' };
+        ['clientNameInput','clientPhoneInput','cepInput','streetNumberInput','streetInput','neighborhoodInput','cityInput','stateInput','complementInput','refInput','deliveryObsInput','cashGivenInput'].forEach(id => {
+          const field = document.getElementById(id);
+          if (field) field.value = '';
+        });
+        renderDeliveryCart();
+        loadActiveOrders();
         showNoticeModal('Pedido Cadastrado!', 'Pedido #' + displaySeqNumber + ' registrado. Como foi lançado manualmente pela equipe, ele poderá ser concluído pela baixa manual no painel.', '🛵');
       } else {
-        showNoticeModal('Aviso de sincronização', 'O pedido #' + displaySeqNumber + ' ficou salvo neste aparelho, mas a sincronização na nuvem não foi confirmada: ' + cloudErrorMsg, '⚠️');
+        const pendingSales = JSON.parse(localStorage.getItem('vortex_sales_history') || '[]');
+        const pendingSaleIndex = pendingSales.findIndex(item => String(item.id) === String(technicalId));
+        if (pendingSaleIndex >= 0) {
+          pendingSales[pendingSaleIndex].cloudSyncPending = true;
+          pendingSales[pendingSaleIndex].syncError = cloudErrorMsg;
+          localStorage.setItem('vortex_sales_history', JSON.stringify(pendingSales));
+        }
+        const pendingOrders = readLocalKdsOrders();
+        const pendingOrderIndex = pendingOrders.findIndex(item => String(item.id) === String(technicalId));
+        if (pendingOrderIndex >= 0) {
+          pendingOrders[pendingOrderIndex].cloudSyncPending = true;
+          pendingOrders[pendingOrderIndex].syncError = cloudErrorMsg;
+          saveLocalKdsOrders(pendingOrders);
+        }
+        loadActiveOrders();
+        showNoticeModal('Aviso de sincronização', 'O pedido #' + displaySeqNumber + ' ficou salvo neste aparelho, mas a sincronização na nuvem não foi confirmada: ' + cloudErrorMsg + ' O formulário foi preservado para permitir uma nova tentativa sem duplicar o pedido.', '⚠️');
       }
     }
 

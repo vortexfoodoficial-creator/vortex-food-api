@@ -604,6 +604,7 @@
       deliveryDiscount: 0,
       courierDue: null,
       distanceKm: null,
+      quoteId: null,
       message: 'Informe o endereço para calcular a taxa.'
     };
     let deliveryFeeQuoteSequence = 0;
@@ -765,7 +766,7 @@
       const manualGroup = document.getElementById('manualDeliveryFeeGroup');
       const manualInput = document.getElementById('manualDeliveryFeeInput');
       if (!street || !number || !neighborhood) {
-        deliveryPricing = { status: 'pending', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, message: 'Informe rua, número e bairro para calcular a taxa.' };
+        deliveryPricing = { status: 'pending', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, quoteId: null, message: 'Informe rua, número e bairro para calcular a taxa.' };
         if (host) host.textContent = deliveryPricing.message;
         if (manualGroup) manualGroup.style.display = 'none';
         updateDeliveryTotalDisplay();
@@ -797,7 +798,7 @@
       if (deliveryType === 'combinar') {
         agreedFee = parseDeliveryCurrency(manualInput?.value);
         if (agreedFee == null) {
-          deliveryPricing = { status: 'not_configured', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, message: 'Taxa a combinar: informe o valor acertado com o cliente. Nenhum valor será presumido.' };
+          deliveryPricing = { status: 'not_configured', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, quoteId: null, message: 'Taxa a combinar: informe o valor acertado com o cliente. Nenhum valor será presumido.' };
           if (host) host.textContent = deliveryPricing.message;
           updateDeliveryTotalDisplay();
           return false;
@@ -826,6 +827,7 @@
             deliveryDiscount: 0,
             courierDue: data.courier_due == null ? null : Number(data.courier_due) || 0,
             distanceKm: data.distance_km == null ? null : Number(data.distance_km),
+            quoteId: data.quote_id || null,
             message: data.message || 'Taxa não configurada para esta localização.'
           };
           if (host) {
@@ -844,6 +846,7 @@
           deliveryDiscount: Number(data.delivery_discount) || 0,
           courierDue: data.courier_due == null ? null : Number(data.courier_due) || 0,
           distanceKm: data.distance_km == null ? null : Number(data.distance_km),
+          quoteId: data.quote_id || null,
           message: ''
         };
         if (host) {
@@ -860,7 +863,7 @@
         return true;
       } catch (error) {
         if (sequence !== deliveryFeeQuoteSequence) return false;
-        deliveryPricing = { status: 'not_configured', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, message: error.message || 'Taxa não configurada para esta localização.' };
+        deliveryPricing = { status: 'not_configured', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, quoteId: null, message: error.message || 'Taxa não configurada para esta localização.' };
         if (host) host.textContent = deliveryPricing.message.includes('não configurad')
           ? 'Taxa não configurada para esta localização. Nenhum valor foi acrescentado.'
           : deliveryPricing.message;
@@ -2816,13 +2819,18 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         }
         const courierDue = deliveryPricing.courierDue;
         const distanceKm = deliveryPricing.distanceKm;
-        deliveryPricing = { status: 'ready', deliveryFee: 0, deliveryDiscount: 0, courierDue, distanceKm, message: 'Pedido registrado sem taxa de entrega por decisão da equipe.' };
+        deliveryPricing = { status: 'ready', deliveryFee: 0, deliveryDiscount: 0, courierDue, distanceKm, quoteId: deliveryPricing.quoteId, message: 'Pedido registrado sem taxa de entrega por decisão da equipe.' };
         const feeHost = document.getElementById('deliveryFeeSummary');
         if (feeHost) {
           const courierText = courierDue == null ? '' :
             ' Repasse ao entregador: ' + courierDue.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) + '.';
           feeHost.textContent = deliveryPricing.message + courierText;
         }
+      }
+
+      if (!deliveryPricing.quoteId) {
+        showNoticeModal('Cotação não validada', 'Não foi possível confirmar no servidor a taxa e o repasse desta entrega. Atualize o endereço e tente novamente.', '⚠️');
+        return;
       }
 
       const couponInput = document.getElementById("deliveryCouponCode");
@@ -2949,11 +2957,12 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         saveLocalKdsOrders(localOrders);
         const client = getDeliverySupabaseClient();
         if (!client) throw new Error("Supabase não inicializado.");
-        const atomicResult = await client.rpc("rpc_create_manual_delivery_order", {
+        const atomicResult = await client.rpc("rpc_create_manual_delivery_order_with_quote", {
           p_store_id: window.VORTEX_ACTIVE_STORE_ID,
           p_sale: newSaleRecord,
           p_order: newOrder,
-          p_coupon_code: appliedDeliveryCoupon?.code || null
+          p_coupon_code: appliedDeliveryCoupon?.code || null,
+          p_quote_id: deliveryPricing.quoteId
         });
         if (atomicResult.error) throw atomicResult.error;
         if (!atomicResult.data || atomicResult.data.success !== true) throw new Error("A venda e o pedido não foram confirmados juntos.");
@@ -3021,7 +3030,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
       const couponFeedback = document.getElementById("deliveryCouponFeedback");
       if (couponFeedback) couponFeedback.textContent = "";
       rawCashGiven = 0;
-      deliveryPricing = { status: 'pending', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, message: 'Informe o endereço para calcular a taxa.' };
+      deliveryPricing = { status: 'pending', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, quoteId: null, message: 'Informe o endereço para calcular a taxa.' };
       ['clientNameInput','clientPhoneInput','cepInput','streetNumberInput','streetInput','neighborhoodInput','cityInput','stateInput','complementInput','refInput','deliveryObsInput','cashGivenInput'].forEach(id => {
         const field = document.getElementById(id);
         if (field) field.value = '';

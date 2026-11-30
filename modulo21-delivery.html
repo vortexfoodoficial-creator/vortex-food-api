@@ -2783,6 +2783,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         discount: totals.productDiscount,
         deliveryFee: totals.deliveryFee,
         deliveryDiscount: totals.deliveryDiscount,
+        baseDeliveryDiscount: Number(deliveryPricing.deliveryDiscount) || 0,
         courierDue: totals.courierDue,
         couponCode: appliedDeliveryCoupon?.code || null,
         couponType: appliedDeliveryCoupon?.type || null,

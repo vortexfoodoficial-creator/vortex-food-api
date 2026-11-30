@@ -77,7 +77,7 @@ BEGIN
     RAISE EXCEPTION 'Dados da venda ou do pedido inválidos.';
   END IF;
 
-  v_order_id := NULLIF(btrim(COALESCE(p_sale->>'id', p_order->>'id')), '');
+  v_order_id := NULLIF(btrim(p_sale->>'id'), '');
   IF v_order_id IS NULL
      OR v_order_id IS DISTINCT FROM NULLIF(btrim(p_order->>'id'), '') THEN
     RAISE EXCEPTION 'Os identificadores da venda e do pedido precisam ser iguais.';

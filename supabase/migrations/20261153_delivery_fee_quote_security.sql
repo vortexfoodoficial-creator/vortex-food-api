@@ -1,4 +1,4 @@
--- VORTEX FUSION
+-- VORTEX FOOD
 -- Protege a taxa e o repasse do delivery manual com cotação emitida pela Edge Function.
 -- O cliente autenticado não pode inventar delivery_fee ou courier_due no RPC de criação.
 -- NÃO executar até receber a confirmação de que o pacote completo está pronto.

@@ -8,7 +8,8 @@ BEGIN;
 
 ALTER TABLE public.vortex_sales_history
   ADD COLUMN IF NOT EXISTS promotion_id text,
-  ADD COLUMN IF NOT EXISTS promotion_name text;
+  ADD COLUMN IF NOT EXISTS promotion_name text,
+  ADD COLUMN IF NOT EXISTS customer_phone text;
 
 ALTER TABLE public.vortex_kds_orders
   ADD COLUMN IF NOT EXISTS promotion_id text,

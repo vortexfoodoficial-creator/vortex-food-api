@@ -249,7 +249,16 @@ BEGIN
       FROM jsonb_array_elements(p_items) AS i(value)
       WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_free_product_id;
 
-      v_get_qty := least(v_benefit_count, floor(v_buy_count::numeric / v_buy_qty)::integer * v_get_qty);
+      IF v_product_id = v_free_product_id THEN
+        -- Quando X e Y são o mesmo produto, as unidades de compra também
+        -- aparecem na contagem do benefício. Cada combo precisa reservar
+        -- primeiro X unidades pagas e só então conceder Y unidades.
+        v_get_qty := floor(
+          v_buy_count::numeric / (v_buy_qty::numeric + v_get_qty::numeric)
+        )::integer * v_get_qty;
+      ELSE
+        v_get_qty := least(v_benefit_count, floor(v_buy_count::numeric / v_buy_qty)::integer * v_get_qty);
+      END IF;
       IF v_get_qty <= 0 THEN
         RAISE EXCEPTION 'A quantidade de produtos no carrinho não atende à regra compre X e leve Y.';
       END IF;

@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS public.vortex_discount_redemptions (
   delivery_discount numeric(12,2) NOT NULL DEFAULT 0
     CHECK (delivery_discount >= 0),
   redeemed_at timestamptz NOT NULL DEFAULT now(),
+  reversed_at timestamptz,
   CONSTRAINT vortex_discount_redemptions_order_discount_key
     UNIQUE (store_id, order_id, discount_kind, discount_id)
 );

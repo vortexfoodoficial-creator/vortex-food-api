@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS public.vortex_delivery_fee_quotes (
   address_hash text NOT NULL,
   quote_status text NOT NULL DEFAULT 'pending'
     CHECK (quote_status IN ('pending', 'ready', 'not_configured')),
+  subtotal numeric(12,2) NOT NULL DEFAULT 0 CHECK (subtotal >= 0),
   delivery_fee numeric(12,2) NOT NULL DEFAULT 0 CHECK (delivery_fee >= 0),
   delivery_discount numeric(12,2) NOT NULL DEFAULT 0 CHECK (delivery_discount >= 0),
   courier_due numeric(12,2) CHECK (courier_due IS NULL OR courier_due >= 0),
@@ -51,6 +52,8 @@ DECLARE
   v_quote public.vortex_delivery_fee_quotes%ROWTYPE;
   v_order_id text;
   v_address text;
+  v_sale_subtotal numeric(12,2);
+  v_order_subtotal numeric(12,2);
   v_sale_fee numeric(12,2);
   v_order_fee numeric(12,2);
   v_base_discount numeric(12,2);
@@ -93,6 +96,8 @@ BEGIN
     RAISE EXCEPTION 'O endereço mudou depois do cálculo da taxa. Atualize a cotação antes de registrar.';
   END IF;
 
+  v_sale_subtotal := COALESCE(NULLIF(p_sale->>'subtotal', '')::numeric, 0);
+  v_order_subtotal := COALESCE(NULLIF(p_order->>'subtotal', '')::numeric, 0);
   v_sale_fee := COALESCE(
     NULLIF(p_sale->>'delivery_fee', '')::numeric,
     NULLIF(p_sale->>'deliveryFee', '')::numeric,
@@ -115,7 +120,9 @@ BEGIN
     COALESCE(p_order->>'courier_due', p_order->>'courierDue'), ''
   )::numeric;
 
-  IF round(v_sale_fee, 2) IS DISTINCT FROM round(v_quote.delivery_fee, 2)
+  IF round(v_sale_subtotal, 2) IS DISTINCT FROM round(v_quote.subtotal, 2)
+     OR round(v_order_subtotal, 2) IS DISTINCT FROM round(v_quote.subtotal, 2)
+     OR round(v_sale_fee, 2) IS DISTINCT FROM round(v_quote.delivery_fee, 2)
      OR round(v_order_fee, 2) IS DISTINCT FROM round(v_quote.delivery_fee, 2)
      OR round(v_base_discount, 2) IS DISTINCT FROM round(v_quote.delivery_discount, 2)
      OR v_sale_courier_due IS DISTINCT FROM v_quote.courier_due

@@ -358,7 +358,7 @@
         </div>
         <div class="form-group" id="manualDeliveryFeeGroup" style="display:none;">
           <label for="manualDeliveryFeeInput">Taxa combinada com o cliente (R$):</label>
-          <input type="text" id="manualDeliveryFeeInput" placeholder="Informe o valor combinado" oninput="refreshDeliveryFeeQuote()">
+          <input type="text" id="manualDeliveryFeeInput" placeholder="Informe o valor combinado" oninput="clearAppliedDeliveryCoupon(); refreshDeliveryFeeQuote()">
         </div>
 
         <div class="form-group">
@@ -695,6 +695,7 @@
     }
 
     async function refreshDeliveryFeeQuote(force = false) {
+      clearAppliedDeliveryCoupon();
       const sequence = ++deliveryFeeQuoteSequence;
       const street = document.getElementById('streetInput')?.value.trim() || '';
       const number = document.getElementById('streetNumberInput')?.value.trim() || '';

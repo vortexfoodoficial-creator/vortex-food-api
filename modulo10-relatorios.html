@@ -668,8 +668,12 @@
         if (s.status === 'cancelled') {
           totalCancels += val;
         } else {
-          grossSales += val;
-          if (s.discount) totalDiscounts += parseFloat(s.discount) || 0;
+          const deliveryFee = Number(s.deliveryFee ?? s.delivery_fee ?? 0) || 0;
+          const deliveryDiscount = Number(s.deliveryDiscount ?? s.delivery_discount ?? 0) || 0;
+          const productDiscount = Number(s.discount ?? 0) || 0;
+          const saleSubtotal = Number(s.subtotal ?? (val + productDiscount + deliveryDiscount - deliveryFee)) || 0;
+          grossSales += saleSubtotal + deliveryFee;
+          totalDiscounts += productDiscount + deliveryDiscount;
           
           if (s.items && Array.isArray(s.items)) {
             s.items.forEach(i => {

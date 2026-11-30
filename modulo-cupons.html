@@ -576,11 +576,16 @@
       const invalidLimits = minOrder < 0 || (maxUses !== null && maxUses < 1) ||
         (perCustomerLimit !== null && perCustomerLimit < 1);
       const invalidDateRange = startsAt && expiration && new Date(expiration) <= new Date(startsAt);
+      const unsupportedDigitalFreeDelivery = type === 'free_delivery' && channels.includes('digital');
       if (!code || (requiresValue && value <= 0) || invalidLimits || invalidDateRange ||
+          unsupportedDigitalFreeDelivery ||
           (type === 'product_discount' && !productId) ||
           (type === 'free_product' && !freeProductId) ||
           (type === 'bogo' && (!productId || !freeProductId))) {
-        showNoticeModal('Atenção', 'Confira o código, os valores mínimos, os limites de uso, a validade e os produtos exigidos pelo benefício.', '⚠️');
+        const message = unsupportedDigitalFreeDelivery
+          ? 'Entrega grátis ainda não está disponível no cardápio digital. Desmarque esse canal e mantenha o cupom nos pedidos manuais.'
+          : 'Confira o código, os valores mínimos, os limites de uso, a validade e os produtos exigidos pelo benefício.';
+        showNoticeModal('Atenção', message, '⚠️');
         return;
       }
 

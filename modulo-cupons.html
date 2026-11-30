@@ -269,6 +269,8 @@
             <option value="percent">Desconto percentual no pedido</option>
             <option value="fixed">Desconto fixo no pedido</option>
             <option value="free_delivery">Entrega grátis</option>
+            <option value="delivery_percent">Desconto percentual na entrega</option>
+            <option value="delivery_fixed">Desconto fixo na entrega</option>
             <option value="product_discount">Desconto em produto específico</option>
             <option value="free_product">Produto grátis</option>
             <option value="bogo">Compre X e leve Y</option>
@@ -325,7 +327,7 @@
       <input type="hidden" id="editPromotionId">
       <div class="form-group"><label for="promotionName">Nome da promoção *</label><input id="promotionName" maxlength="80" placeholder="Ex.: Boas-vindas"></div>
       <div class="form-group"><label for="promotionType">Regra automática *</label><select id="promotionType"><option value="first_purchase">Primeira compra</option><option value="birthday">Aniversário do cliente</option><option value="schedule">Dia e horário (happy hour)</option><option value="minimum_order">Valor mínimo do pedido</option><option value="loyalty">Recompensa por número de pedidos</option><option value="channel">Canal ou tipo de pedido</option></select></div>
-      <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="promotionBenefit">Benefício</label><select id="promotionBenefit"><option value="percent">Percentual</option><option value="fixed">Valor fixo</option><option value="free_delivery">Entrega grátis</option></select></div><div class="form-group" style="flex:1;"><label for="promotionValue">Valor</label><input id="promotionValue" type="number" min="0" step=".01" value="10"></div></div>
+      <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="promotionBenefit">Benefício</label><select id="promotionBenefit"><option value="percent">Percentual</option><option value="fixed">Valor fixo</option><option value="free_delivery">Entrega grátis</option><option value="delivery_percent">Desconto percentual na entrega</option><option value="delivery_fixed">Desconto fixo na entrega</option></select></div><div class="form-group" style="flex:1;"><label for="promotionValue">Valor</label><input id="promotionValue" type="number" min="0" step=".01" value="10"></div></div>
       <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="promotionMinOrder">Pedido mínimo (R$)</label><input id="promotionMinOrder" type="number" min="0" step=".01" value="0"></div><div class="form-group" style="flex:1;"><label for="promotionOrderCount">Quantidade de pedidos</label><input id="promotionOrderCount" type="number" min="1" value="5"></div></div>
       <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="promotionStart">Início</label><input id="promotionStart" type="datetime-local"></div><div class="form-group" style="flex:1;"><label for="promotionEnd">Fim</label><input id="promotionEnd" type="datetime-local"></div></div>
       <div class="form-group"><label for="promotionChannel">Canal</label><select id="promotionChannel"><option value="both">Todos</option><option value="manual">Pedido manual</option><option value="digital">Cardápio digital</option><option value="delivery">Delivery</option><option value="pickup" disabled>Retirada (não disponível)</option></select></div>
@@ -441,10 +443,10 @@
           const realUsageCount = couponUsageAvailable ? Number(couponUsageCounts[String(c.id)] || 0) : null;
           if (realUsageCount != null) totalRedeemed += realUsageCount;
 
-          const typeLabels = { percent: 'Desconto percentual', fixed: 'Desconto fixo', free_delivery: 'Entrega grátis', product_discount: 'Desconto em produto', free_product: 'Produto grátis', bogo: 'Compre X e leve Y' };
+          const typeLabels = { percent: 'Desconto percentual', fixed: 'Desconto fixo', free_delivery: 'Entrega grátis', delivery_percent: 'Desconto percentual na entrega', delivery_fixed: 'Desconto fixo na entrega', product_discount: 'Desconto em produto', free_product: 'Produto grátis', bogo: 'Compre X e leve Y' };
           let discountStr = typeLabels[c.type] || 'Benefício configurado';
-          if (['percent','product_discount'].includes(c.type)) discountStr += ' · ' + Number(c.value || 0).toLocaleString('pt-BR') + '%';
-          else if (c.type === 'fixed') discountStr += ' · ' + Number(c.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+          if (['percent','product_discount','delivery_percent'].includes(c.type)) discountStr += ' · ' + Number(c.value || 0).toLocaleString('pt-BR') + '%';
+          else if (['fixed','delivery_fixed'].includes(c.type)) discountStr += ' · ' + Number(c.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
           else if (c.type === 'bogo') discountStr += ' · ' + (c.buyQty || 1) + ' compra(m), ' + (c.getQty || 1) + ' benefício(s)';
           let minOrderStr = c.minOrder > 0 ? `R$ ${parseFloat(c.minOrder).toFixed(2).replace('.', ',')}` : 'Sem mínimo';
           let usesStr = couponUsageAvailable
@@ -496,7 +498,7 @@
       const wrapper = document.getElementById('couponValueWrapper');
       const symbol = document.getElementById('couponValueSymbol');
       const noValue = ['free_delivery','free_product','bogo'].includes(type);
-      const percent = ['percent','product_discount'].includes(type);
+      const percent = ['percent','product_discount','delivery_percent'].includes(type);
       label.innerText = noValue ? 'Este benefício não exige valor' : (percent ? 'Valor (%): *' : 'Valor (R$): *');
       wrapper.style.display = noValue ? 'none' : 'flex';
       wrapper.className = percent ? 'input-suffix-wrapper' : 'input-prefix-wrapper';
@@ -577,14 +579,15 @@
       const invalidLimits = minOrder < 0 || (maxUses !== null && maxUses < 1) ||
         (perCustomerLimit !== null && perCustomerLimit < 1);
       const invalidDateRange = startsAt && expiration && new Date(expiration) <= new Date(startsAt);
-      const unsupportedDigitalFreeDelivery = type === 'free_delivery' && channels.includes('digital');
+      const deliveryDiscountType = ['free_delivery','delivery_percent','delivery_fixed'].includes(type);
+      const unsupportedDigitalFreeDelivery = deliveryDiscountType && channels.includes('digital');
       if (!code || channels.length === 0 || (requiresValue && value <= 0) || invalidLimits || invalidDateRange ||
           unsupportedDigitalFreeDelivery ||
           (type === 'product_discount' && !productId) ||
           (type === 'free_product' && !freeProductId) ||
           (type === 'bogo' && (!productId || !freeProductId))) {
         const message = unsupportedDigitalFreeDelivery
-          ? 'Entrega grátis ainda não está disponível no cardápio digital. Desmarque esse canal e mantenha o cupom nos pedidos manuais.'
+          ? 'Benefícios de desconto na entrega ainda não estão disponíveis no cardápio digital. Desmarque esse canal e mantenha o cupom nos pedidos manuais.'
           : channels.length === 0
             ? 'Selecione pelo menos um canal para este cupom.'
             : 'Confira o código, os valores mínimos, os limites de uso, a validade e os produtos exigidos pelo benefício.';
@@ -711,7 +714,7 @@
       if (!automaticPromotions.length) { host.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:24px;">Nenhuma promoção automática configurada.</div>'; return; }
       const labels = {first_purchase:'Primeira compra',birthday:'Aniversário',schedule:'Dia e horário',minimum_order:'Pedido mínimo',loyalty:'Fidelidade por pedidos',channel:'Canal do pedido'};
       host.innerHTML = automaticPromotions.map(p => {
-        const benefit = p.benefit==='free_delivery'?'Entrega grátis':p.benefit==='percent'?Number(p.value||0)+'%':Number(p.value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+        const benefit = p.benefit==='free_delivery'?'Entrega grátis':p.benefit==='delivery_percent'?Number(p.value||0)+'% de desconto na entrega':p.benefit==='delivery_fixed'?Number(p.value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+' de desconto na entrega':p.benefit==='percent'?Number(p.value||0)+'%':Number(p.value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
         return '<div class="coupon-card '+(p.active?'':'inactive')+'"><div><div class="coupon-header"><span class="coupon-code">'+String(p.name||'Promoção').replace(/[&<>"]/g,'')+'</span><span class="coupon-status-badge '+(p.active?'status-active':'status-inactive')+'">'+(p.active?'Ativa':'Inativa')+'</span></div><div class="coupon-details"><div class="coupon-detail-item"><span>Regra:</span><strong>'+(labels[p.type]||p.type)+'</strong></div><div class="coupon-detail-item"><span>Benefício:</span><strong>'+benefit+'</strong></div><div class="coupon-detail-item"><span>Canal:</span><strong>'+p.channel+'</strong></div></div></div><div class="coupon-actions"><button class="btn-action btn-action-secondary" onclick="togglePromotion(\''+p.id+'\')">'+(p.active?'Desativar':'Ativar')+'</button><button class="btn-action btn-action-primary" onclick="editPromotion(\''+p.id+'\')">Editar</button><button class="btn-action btn-action-danger" onclick="deletePromotion(\''+p.id+'\')">🗑️</button></div></div>';
       }).join('');
     }
@@ -774,13 +777,14 @@
       const invalidDateRange = startsAt && endsAt && new Date(endsAt) <= new Date(startsAt);
       const missingSchedule = type === 'schedule' && !days && !timeStart && !timeEnd;
       const missingMinimum = type === 'minimum_order' && minOrder <= 0;
-      const unsupportedDigitalFreeDelivery = benefit === 'free_delivery' && ['digital', 'both'].includes(channel);
+      const deliveryBenefit = ['free_delivery','delivery_percent','delivery_fixed'].includes(benefit);
+      const unsupportedDigitalFreeDelivery = deliveryBenefit && ['digital', 'both'].includes(channel);
       const unsupportedPickupChannel = channel === 'pickup';
       if (!name || (benefit !== 'free_delivery' && value <= 0) || minOrder < 0 ||
           missingMinimum || missingSchedule || invalidDays || invalidDateRange ||
           unsupportedDigitalFreeDelivery || unsupportedPickupChannel) {
         const message = unsupportedDigitalFreeDelivery
-          ? 'Entrega grátis ainda não está disponível no cardápio digital. Para não prometer um benefício que o checkout não calcula, selecione apenas Delivery/pedidos manuais.'
+          ? 'Descontos na entrega ainda não estão disponíveis no cardápio digital. Selecione apenas Delivery/pedidos manuais.'
           : unsupportedPickupChannel
             ? 'Promoções automáticas para retirada ainda não estão conectadas. Escolha um canal disponível.'
             : 'Confira o nome, benefício, pedido mínimo, dias da semana e período de validade da promoção.';

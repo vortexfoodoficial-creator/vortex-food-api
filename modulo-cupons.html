@@ -239,6 +239,11 @@
 
       <div class="coupons-grid" id="couponsContainer"></div>
     </div>
+    <div class="card-box" style="margin-top:18px;">
+      <div class="card-title"><span>⚡ Promoções Automáticas</span><button class="btn-action btn-action-primary" style="width:auto;padding:8px 14px;" onclick="openPromotionModal()">➕ Nova Promoção</button></div>
+      <p style="color:var(--text-muted);font-size:.82rem;margin:0 0 12px;">Configure regras de primeira compra, aniversário, horário, pedido mínimo, fidelidade e canal. As regras ficam salvas por estabelecimento.</p>
+      <div class="coupons-grid" id="promotionsContainer"></div>
+    </div>
   </main>
 
   <div class="modal-overlay" id="couponModal">
@@ -309,6 +314,23 @@
 
       <button class="btn-modal-primary" onclick="saveCoupon()">Salvar Cupom 💾</button>
       <button class="btn-modal-secondary" onclick="closeCouponModal()">Cancelar</button>
+    </div>
+  </div>
+
+  <div class="modal-overlay" id="promotionModal">
+    <div class="custom-modal-card">
+      <div style="font-size:1.05rem;font-weight:bold;margin-bottom:12px;display:flex;justify-content:space-between;"><span id="promotionModalTitle">Nova promoção automática</span><button onclick="closePromotionModal()" style="background:none;border:0;color:var(--text-muted);">✕</button></div>
+      <input type="hidden" id="editPromotionId">
+      <div class="form-group"><label for="promotionName">Nome da promoção *</label><input id="promotionName" maxlength="80" placeholder="Ex.: Boas-vindas"></div>
+      <div class="form-group"><label for="promotionType">Regra automática *</label><select id="promotionType"><option value="first_purchase">Primeira compra</option><option value="birthday">Aniversário do cliente</option><option value="schedule">Dia e horário (happy hour)</option><option value="minimum_order">Valor mínimo do pedido</option><option value="loyalty">Recompensa por número de pedidos</option><option value="channel">Canal ou tipo de pedido</option></select></div>
+      <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="promotionBenefit">Benefício</label><select id="promotionBenefit"><option value="percent">Percentual</option><option value="fixed">Valor fixo</option><option value="free_delivery">Entrega grátis</option></select></div><div class="form-group" style="flex:1;"><label for="promotionValue">Valor</label><input id="promotionValue" type="number" min="0" step=".01" value="10"></div></div>
+      <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="promotionMinOrder">Pedido mínimo (R$)</label><input id="promotionMinOrder" type="number" min="0" step=".01" value="0"></div><div class="form-group" style="flex:1;"><label for="promotionOrderCount">Quantidade de pedidos</label><input id="promotionOrderCount" type="number" min="1" value="5"></div></div>
+      <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="promotionStart">Início</label><input id="promotionStart" type="datetime-local"></div><div class="form-group" style="flex:1;"><label for="promotionEnd">Fim</label><input id="promotionEnd" type="datetime-local"></div></div>
+      <div class="form-group"><label for="promotionChannel">Canal</label><select id="promotionChannel"><option value="both">Todos</option><option value="manual">Pedido manual</option><option value="digital">Cardápio digital</option><option value="delivery">Delivery</option><option value="pickup">Retirada</option></select></div>
+      <div class="form-group"><label for="promotionDays">Dias da semana (0 = domingo)</label><input id="promotionDays" placeholder="Ex.: 1,2,3,4,5"></div>
+      <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="promotionTimeStart">Horário inicial</label><input id="promotionTimeStart" type="time"></div><div class="form-group" style="flex:1;"><label for="promotionTimeEnd">Horário final</label><input id="promotionTimeEnd" type="time"></div></div>
+      <div class="form-group"><label><input id="promotionActive" type="checkbox" checked style="width:auto;margin-right:8px;">Ativa</label></div>
+      <button class="btn-modal-primary" onclick="savePromotion()">Salvar promoção</button><button class="btn-modal-secondary" onclick="closePromotionModal()">Cancelar</button>
     </div>
   </div>
 
@@ -623,6 +645,79 @@
       showNoticeModal('Removido', 'Cupom de desconto excluído.', '🗑️');
     }
 
+    let automaticPromotions = [];
+    async function loadAutomaticPromotions() {
+      try {
+        const cloud = typeof dbFetchStoreDocument === 'function' ? await dbFetchStoreDocument('promotions') : null;
+        automaticPromotions = Array.isArray(cloud) ? cloud : JSON.parse(localStorage.getItem('vortex_automatic_promotions') || '[]');
+      } catch (error) { automaticPromotions = []; }
+      localStorage.setItem('vortex_automatic_promotions', JSON.stringify(automaticPromotions));
+      renderPromotions();
+    }
+    function renderPromotions() {
+      const host = document.getElementById('promotionsContainer');
+      if (!host) return;
+      if (!automaticPromotions.length) { host.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:24px;">Nenhuma promoção automática configurada.</div>'; return; }
+      const labels = {first_purchase:'Primeira compra',birthday:'Aniversário',schedule:'Dia e horário',minimum_order:'Pedido mínimo',loyalty:'Fidelidade por pedidos',channel:'Canal do pedido'};
+      host.innerHTML = automaticPromotions.map(p => {
+        const benefit = p.benefit==='free_delivery'?'Entrega grátis':p.benefit==='percent'?Number(p.value||0)+'%':Number(p.value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+        return '<div class="coupon-card '+(p.active?'':'inactive')+'"><div><div class="coupon-header"><span class="coupon-code">'+String(p.name||'Promoção').replace(/[&<>"]/g,'')+'</span><span class="coupon-status-badge '+(p.active?'status-active':'status-inactive')+'">'+(p.active?'Ativa':'Inativa')+'</span></div><div class="coupon-details"><div class="coupon-detail-item"><span>Regra:</span><strong>'+(labels[p.type]||p.type)+'</strong></div><div class="coupon-detail-item"><span>Benefício:</span><strong>'+benefit+'</strong></div><div class="coupon-detail-item"><span>Canal:</span><strong>'+p.channel+'</strong></div></div></div><div class="coupon-actions"><button class="btn-action btn-action-secondary" onclick="togglePromotion(\''+p.id+'\')">'+(p.active?'Desativar':'Ativar')+'</button><button class="btn-action btn-action-primary" onclick="editPromotion(\''+p.id+'\')">Editar</button><button class="btn-action btn-action-danger" onclick="deletePromotion(\''+p.id+'\')">🗑️</button></div></div>';
+      }).join('');
+    }
+    function openPromotionModal() {
+      document.getElementById('editPromotionId').value = '';
+      document.getElementById('promotionModalTitle').innerText = 'Nova promoção automática';
+      ['promotionName','promotionStart','promotionEnd','promotionDays','promotionTimeStart','promotionTimeEnd'].forEach(id => document.getElementById(id).value = '');
+      document.getElementById('promotionType').value = 'first_purchase';
+      document.getElementById('promotionBenefit').value = 'percent';
+      document.getElementById('promotionValue').value = '10';
+      document.getElementById('promotionMinOrder').value = '0';
+      document.getElementById('promotionOrderCount').value = '5';
+      document.getElementById('promotionChannel').value = 'both';
+      document.getElementById('promotionActive').checked = true;
+      document.getElementById('promotionModal').classList.add('active');
+    }
+    function closePromotionModal() { document.getElementById('promotionModal').classList.remove('active'); }
+    function editPromotion(id) {
+      const p = automaticPromotions.find(item => String(item.id)===String(id)); if (!p) return;
+      openPromotionModal();
+      document.getElementById('editPromotionId').value=p.id;
+      document.getElementById('promotionModalTitle').innerText='Editar promoção automática';
+      document.getElementById('promotionName').value=p.name||'';
+      document.getElementById('promotionType').value=p.type||'first_purchase';
+      document.getElementById('promotionBenefit').value=p.benefit||'percent';
+      document.getElementById('promotionValue').value=p.value??10;
+      document.getElementById('promotionMinOrder').value=p.minOrder??0;
+      document.getElementById('promotionOrderCount').value=p.orderCount||5;
+      document.getElementById('promotionStart').value=p.startsAt||'';
+      document.getElementById('promotionEnd').value=p.endsAt||'';
+      document.getElementById('promotionChannel').value=p.channel||'both';
+      document.getElementById('promotionDays').value=p.days||'';
+      document.getElementById('promotionTimeStart').value=p.timeStart||'';
+      document.getElementById('promotionTimeEnd').value=p.timeEnd||'';
+      document.getElementById('promotionActive').checked=!!p.active;
+    }
+    async function persistPromotions() {
+      localStorage.setItem('vortex_automatic_promotions',JSON.stringify(automaticPromotions));
+      if(typeof dbSaveStoreDocument!=='function') throw new Error('Sincronização indisponível.');
+      const result=await dbSaveStoreDocument('promotions',automaticPromotions);
+      if(result?.error) throw result.error;
+      renderPromotions();
+    }
+    async function savePromotion() {
+      const id=document.getElementById('editPromotionId').value;
+      const name=document.getElementById('promotionName').value.trim();
+      const type=document.getElementById('promotionType').value;
+      const benefit=document.getElementById('promotionBenefit').value;
+      const value=Number(document.getElementById('promotionValue').value)||0;
+      if(!name||(benefit!=='free_delivery'&&value<=0)){showNoticeModal('Confira os dados','Informe nome e benefício válido.','⚠️');return;}
+      const item={id:id||'p_'+Date.now(),name,type,benefit,value,minOrder:Number(document.getElementById('promotionMinOrder').value)||0,orderCount:Math.max(1,Number(document.getElementById('promotionOrderCount').value)||1),startsAt:document.getElementById('promotionStart').value||null,endsAt:document.getElementById('promotionEnd').value||null,channel:document.getElementById('promotionChannel').value,days:document.getElementById('promotionDays').value.trim(),timeStart:document.getElementById('promotionTimeStart').value,timeEnd:document.getElementById('promotionTimeEnd').value,active:document.getElementById('promotionActive').checked};
+      if(id) automaticPromotions=automaticPromotions.map(p=>String(p.id)===String(id)?{...p,...item}:p); else automaticPromotions.push(item);
+      try{await persistPromotions();closePromotionModal();showNoticeModal('Promoção salva','Regra sincronizada com a nuvem.','⚡');}catch(error){showNoticeModal('Erro ao sincronizar',error.message||'Não foi possível salvar a promoção.','⚠️');}
+    }
+    async function togglePromotion(id) { automaticPromotions=automaticPromotions.map(p=>String(p.id)===String(id)?{...p,active:!p.active}:p);try{await persistPromotions();}catch(error){showNoticeModal('Erro',error.message||'Não foi possível atualizar.','⚠️');} }
+    async function deletePromotion(id) { automaticPromotions=automaticPromotions.filter(p=>String(p.id)!==String(id));try{await persistPromotions();}catch(error){showNoticeModal('Erro',error.message||'Não foi possível excluir.','⚠️');} }
+
     function showNoticeModal(title, desc, icon) {
       document.getElementById('noticeIcon').innerText = icon || '🎉';
       document.getElementById('noticeTitle').innerText = title;
@@ -640,6 +735,7 @@
 
     window.onload = function() {
       renderCoupons();
+      loadAutomaticPromotions();
     };
   </script>
 </body>

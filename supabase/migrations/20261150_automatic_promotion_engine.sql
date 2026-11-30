@@ -211,6 +211,9 @@ BEGIN
 
     v_benefit := COALESCE(v_promo->>'benefit', 'percent');
     v_value := COALESCE(NULLIF(v_promo->>'value', '')::numeric, 0);
+    IF v_benefit IN ('percent', 'fixed') AND v_value <= 0 THEN
+      CONTINUE;
+    END IF;
     v_product_discount := 0;
     v_delivery_discount := greatest(0, COALESCE(p_existing_delivery_discount, 0));
 

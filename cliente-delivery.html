@@ -70,7 +70,7 @@ async function sendOrder(){
   if(!data||data.success!==true||!/^\d{6}$/.test(String(data.code||'')))throw new Error(data?.message||'Não foi possível confirmar o código. Entre em contato com a loja antes de repetir o pedido.');
   showConfirmation({code:String(data.code),displayId:data.display_id,total:data.total,discount:data.discount,coupon_code:data.coupon_code,promotion_name:data.promotion_name});
   try{
-   sessionStorage.setItem('vortex_delivery_result_'+storeId,JSON.stringify({code:String(data.code),display_id:data.display_id,total:data.total}));
+   sessionStorage.setItem('vortex_delivery_result_'+storeId,JSON.stringify({code:String(data.code),display_id:data.display_id,total:data.total,discount:data.discount,coupon_code:data.coupon_code,promotion_name:data.promotion_name}));
    sessionStorage.removeItem(requestStorageKey);
   }catch(e){}
  }catch(error){alert(error.message||'Não foi possível enviar o pedido. Tente novamente.');}

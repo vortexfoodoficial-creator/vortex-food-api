@@ -357,9 +357,9 @@ BEGIN
     '\D', '', 'g'
   );
   v_subtotal := COALESCE(NULLIF(v_sale->>'subtotal', '')::numeric, 0);
-  v_delivery_fee := COALESCE(NULLIF(v_sale->>'delivery_fee', '')::numeric, 0);
+  v_delivery_fee := COALESCE(NULLIF(v_sale->>'delivery_fee', '')::numeric, NULLIF(v_sale->>'deliveryFee', '')::numeric, 0);
   v_existing_product_discount := COALESCE(NULLIF(v_sale->>'discount', '')::numeric, 0);
-  v_existing_delivery_discount := COALESCE(NULLIF(v_sale->>'delivery_discount', '')::numeric, 0);
+  v_existing_delivery_discount := COALESCE(NULLIF(v_sale->>'delivery_discount', '')::numeric, NULLIF(v_sale->>'deliveryDiscount', '')::numeric, 0);
 
   v_quote := public.vortex_calculate_delivery_coupon(
     p_store_id, p_coupon_code, v_phone, v_items, v_delivery_fee,
@@ -386,6 +386,7 @@ BEGIN
   v_sale := v_sale || jsonb_build_object(
     'subtotal', v_subtotal, 'discount', v_product_discount,
     'delivery_fee', v_delivery_fee, 'delivery_discount', v_delivery_discount,
+    'courier_due', COALESCE(v_sale->'courier_due', v_sale->'courierDue'),
     'total', v_total, 'coupon_code', v_coupon_code, 'coupon_type', v_coupon_type
   );
   IF COALESCE(v_order->>'payment', v_order->>'payMethod', '') = 'Dinheiro' THEN
@@ -400,8 +401,9 @@ BEGIN
   v_order := v_order || jsonb_build_object(
     'subtotal', v_subtotal, 'discount', v_product_discount,
     'delivery_fee', v_delivery_fee, 'delivery_discount', v_delivery_discount,
-    'total', v_total, 'courier_due', COALESCE(v_sale->'courier_due', v_order->'courier_due'),
-    'coupon_code', v_coupon_code, 'coupon_type', v_coupon_type
+    'courier_due', COALESCE(v_sale->'courier_due', v_sale->'courierDue', v_order->'courier_due', v_order->'courierDue'),
+    'cashgiven', COALESCE(v_order->'cashgiven', v_order->'cashGiven', '0'::jsonb),
+    'total', v_total, 'coupon_code', v_coupon_code, 'coupon_type', v_coupon_type
   );
 
   -- As duas gravações e o resgate pertencem à mesma transação PostgreSQL.

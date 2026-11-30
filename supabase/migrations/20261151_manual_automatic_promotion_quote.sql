@@ -1,4 +1,4 @@
--- VORTEX FUSION
+-- VORTEX FOOD
 -- Prévia segura de promoções automáticas no pedido manual para exibir o total
 -- correto antes de confirmar pagamento em dinheiro. O checkout recalcula tudo.
 -- NÃO executar até receber a confirmação de que o pacote de migrações está pronto.

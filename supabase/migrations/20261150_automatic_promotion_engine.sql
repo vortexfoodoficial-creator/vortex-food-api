@@ -40,6 +40,7 @@ DECLARE
   v_delivery_fee numeric(12,2) := greatest(0, COALESCE(p_delivery_fee, 0));
   v_now_local timestamp := now() AT TIME ZONE 'America/Sao_Paulo';
   v_day integer;
+  v_schedule_day integer;
   v_time time;
   v_type text;
   v_scope text;
@@ -186,14 +187,24 @@ BEGIN
          AND NULLIF(v_promo->>'timeEnd', '') IS NULL THEN
         CONTINUE;
       END IF;
+      v_time_start := NULLIF(v_promo->>'timeStart', '')::time;
+      v_time_end := NULLIF(v_promo->>'timeEnd', '')::time;
+      v_schedule_day := v_day;
+      -- Em uma faixa que atravessa a meia-noite, a madrugada pertence
+      -- ao dia em que o horário começou (ex.: sexta 22h até sábado 2h).
+      IF v_days <> ''
+         AND v_time_start IS NOT NULL
+         AND v_time_end IS NOT NULL
+         AND v_time_start > v_time_end
+         AND v_time <= v_time_end THEN
+        v_schedule_day := (v_day + 6) % 7;
+      END IF;
       IF v_days <> '' AND NOT EXISTS (
         SELECT 1 FROM regexp_split_to_table(v_days, ',') AS d(value)
-        WHERE btrim(d.value) = v_day::text
+        WHERE btrim(d.value) = v_schedule_day::text
       ) THEN
         CONTINUE;
       END IF;
-      v_time_start := NULLIF(v_promo->>'timeStart', '')::time;
-      v_time_end := NULLIF(v_promo->>'timeEnd', '')::time;
       IF v_time_start IS NOT NULL AND v_time_end IS NOT NULL THEN
         IF v_time_start <= v_time_end THEN
           IF v_time < v_time_start OR v_time > v_time_end THEN CONTINUE; END IF;

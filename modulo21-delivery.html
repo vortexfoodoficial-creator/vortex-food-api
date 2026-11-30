@@ -596,6 +596,7 @@
   <script>
     let deliveryCart = [];
     let appliedDeliveryCoupon = null;
+    let appliedAutomaticPromotion = null;
     let rawCashGiven = 0;
     let deliveryPricing = {
       status: 'pending',
@@ -619,8 +620,9 @@
       const subtotal = deliveryCart.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 0), 0);
       const deliveryFee = deliveryPricing.status === 'ready' ? Math.max(0, Number(deliveryPricing.deliveryFee) || 0) : 0;
       const deliveryDiscount = deliveryPricing.status === 'ready' ? Math.min(deliveryFee, Math.max(0, Number(deliveryPricing.deliveryDiscount) || 0)) : 0;
-      const productDiscount = appliedDeliveryCoupon ? Math.min(subtotal, Math.max(0, Number(appliedDeliveryCoupon.productDiscount) || 0)) : 0;
-      const finalDeliveryDiscount = appliedDeliveryCoupon ? Math.min(deliveryFee, Math.max(0, Number(appliedDeliveryCoupon.deliveryDiscount) || 0)) : deliveryDiscount;
+      const activeBenefit = appliedDeliveryCoupon || appliedAutomaticPromotion;
+      const productDiscount = activeBenefit ? Math.min(subtotal, Math.max(0, Number(activeBenefit.productDiscount) || 0)) : 0;
+      const finalDeliveryDiscount = activeBenefit ? Math.min(deliveryFee, Math.max(0, Number(activeBenefit.deliveryDiscount) || 0)) : deliveryDiscount;
       return {
         subtotal,
         productDiscount,
@@ -632,10 +634,11 @@
     }
 
     function clearAppliedDeliveryCoupon() {
-      if (!appliedDeliveryCoupon) return;
+      if (!appliedDeliveryCoupon && !appliedAutomaticPromotion) return;
       appliedDeliveryCoupon = null;
+      appliedAutomaticPromotion = null;
       const feedback = document.getElementById("deliveryCouponFeedback");
-      if (feedback) feedback.textContent = "O cupom foi removido porque os dados do pedido foram alterados. Aplique novamente para recalcular.";
+      if (feedback) feedback.textContent = "O benefício foi removido porque os dados do pedido foram alterados. Valide novamente.";
       updateDeliveryTotalDisplay();
     }
 
@@ -676,6 +679,7 @@
         if (result.error) throw result.error;
         const quote = result.data || {};
         if (quote.success !== true || quote.coupon_applied !== true) throw new Error("O cupom não pôde ser aplicado.");
+        appliedAutomaticPromotion = null;
         appliedDeliveryCoupon = {
           code: quote.coupon_code,
           type: quote.coupon_type,
@@ -689,8 +693,60 @@
         updateDeliveryTotalDisplay();
       } catch (error) {
         appliedDeliveryCoupon = null;
+        appliedAutomaticPromotion = null;
         if (feedback) feedback.textContent = error.message || "Não foi possível validar o cupom.";
         updateDeliveryTotalDisplay();
+      }
+    }
+
+    async function applyAutomaticPromotion(skipFeeRefresh = false) {
+      if (!deliveryCart.length) return true;
+      const phone = document.getElementById("clientPhoneInput").value.trim();
+      const feedback = document.getElementById("deliveryCouponFeedback");
+      if (!phone) {
+        if (feedback) feedback.textContent = "Informe o telefone do cliente para verificar as promoções automáticas.";
+        return false;
+      }
+      const feeReady = skipFeeRefresh ? deliveryPricing.status === 'ready' : await refreshDeliveryFeeQuote(true);
+      if (!feeReady) {
+        if (feedback) feedback.textContent = "Configure ou confirme a taxa de entrega antes de calcular a promoção.";
+        return false;
+      }
+      try {
+        const client = getDeliverySupabaseClient();
+        if (!client) throw new Error("Supabase não inicializado.");
+        const result = await client.rpc("rpc_quote_manual_automatic_promotion", {
+          p_store_id: window.VORTEX_ACTIVE_STORE_ID,
+          p_customer_phone: phone,
+          p_items: deliveryCart,
+          p_delivery_fee: Number(deliveryPricing.deliveryFee) || 0,
+          p_existing_delivery_discount: Number(deliveryPricing.deliveryDiscount) || 0
+        });
+        if (result.error) throw result.error;
+        const quote = result.data || {};
+        appliedDeliveryCoupon = null;
+        appliedAutomaticPromotion = quote.promotion_applied === true ? {
+          id: quote.promotion_id,
+          name: quote.promotion_name,
+          type: quote.benefit,
+          productDiscount: Number(quote.product_discount) || 0,
+          deliveryDiscount: Number(quote.delivery_discount) || 0
+        } : null;
+        if (feedback) {
+          if (appliedAutomaticPromotion) {
+            const saved = appliedAutomaticPromotion.productDiscount + Math.max(0, appliedAutomaticPromotion.deliveryDiscount - (Number(deliveryPricing.deliveryDiscount) || 0));
+            feedback.textContent = "Promoção " + appliedAutomaticPromotion.name + " aplicada automaticamente. Economia: " + saved.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }) + ".";
+          } else {
+            feedback.textContent = "Nenhuma promoção automática elegível para este pedido.";
+          }
+        }
+        updateDeliveryTotalDisplay();
+        return true;
+      } catch (error) {
+        appliedAutomaticPromotion = null;
+        if (feedback) feedback.textContent = error.message || "Não foi possível verificar as promoções automáticas.";
+        updateDeliveryTotalDisplay();
+        return false;
       }
     }
 
@@ -2744,6 +2800,9 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
           showNoticeModal("Cupom não validado", "Não foi possível validar o cupom para os dados atuais do pedido.", "⚠️");
           return;
         }
+      } else if (!(await applyAutomaticPromotion(true))) {
+        showNoticeModal("Promoção não validada", "Não foi possível verificar as promoções automáticas deste pedido. Tente novamente.", "⚠️");
+        return;
       }
       const totals = getDeliveryOrderTotals();
       const total = totals.total;
@@ -2791,7 +2850,9 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         baseDeliveryDiscount: Number(deliveryPricing.deliveryDiscount) || 0,
         courierDue: totals.courierDue,
         couponCode: appliedDeliveryCoupon?.code || null,
-        couponType: appliedDeliveryCoupon?.type || null,
+        couponType: appliedDeliveryCoupon?.type || (appliedAutomaticPromotion ? 'promotion:' + appliedAutomaticPromotion.type : null),
+        promotionId: appliedAutomaticPromotion?.id || null,
+        promotionName: appliedAutomaticPromotion?.name || null,
         pay_method: payment,
         status: 'finished',
         date: todayDateStr,
@@ -2823,7 +2884,9 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         deliveryDiscount: totals.deliveryDiscount,
         courierDue: totals.courierDue,
         couponCode: appliedDeliveryCoupon?.code || null,
-        couponType: appliedDeliveryCoupon?.type || null,
+        couponType: appliedDeliveryCoupon?.type || (appliedAutomaticPromotion ? 'promotion:' + appliedAutomaticPromotion.type : null),
+        promotionId: appliedAutomaticPromotion?.id || null,
+        promotionName: appliedAutomaticPromotion?.name || null,
         status: 'new',
         date: todayDateStr,
         dateFormatted: dateFormatted,
@@ -2861,6 +2924,20 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         });
         if (atomicResult.error) throw atomicResult.error;
         if (!atomicResult.data || atomicResult.data.success !== true) throw new Error("A venda e o pedido não foram confirmados juntos.");
+        if (atomicResult.data.promotion_name) {
+          newSaleRecord.promotionId = atomicResult.data.promotion_id || null;
+          newSaleRecord.promotionName = atomicResult.data.promotion_name;
+          newOrder.promotionId = atomicResult.data.promotion_id || null;
+          newOrder.promotionName = atomicResult.data.promotion_name;
+          const savedSales = JSON.parse(localStorage.getItem("vortex_sales_history") || "[]");
+          const savedSaleIndex = savedSales.findIndex(item => String(item.id) === String(technicalId));
+          if (savedSaleIndex >= 0) savedSales[savedSaleIndex] = { ...savedSales[savedSaleIndex], promotionId: newSaleRecord.promotionId, promotionName: newSaleRecord.promotionName };
+          localStorage.setItem("vortex_sales_history", JSON.stringify(savedSales));
+          const savedOrders = readLocalKdsOrders();
+          const savedOrderIndex = savedOrders.findIndex(item => String(item.id) === String(technicalId));
+          if (savedOrderIndex >= 0) savedOrders[savedOrderIndex] = { ...savedOrders[savedOrderIndex], promotionId: newOrder.promotionId, promotionName: newOrder.promotionName };
+          saveLocalKdsOrders(savedOrders);
+        }
         if (window.VortexDelivery?.updatePayment) {
           const paymentResult = await window.VortexDelivery.updatePayment(technicalId,payment,paymentStatus,cashGivenVal,changeVal);
           if (paymentResult.error) throw paymentResult.error;
@@ -2872,6 +2949,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
 
       deliveryCart = [];
       appliedDeliveryCoupon = null;
+      appliedAutomaticPromotion = null;
       const couponField = document.getElementById("deliveryCouponCode");
       if (couponField) couponField.value = "";
       const couponFeedback = document.getElementById("deliveryCouponFeedback");

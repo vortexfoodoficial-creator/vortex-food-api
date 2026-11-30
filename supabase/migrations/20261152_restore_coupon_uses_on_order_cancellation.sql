@@ -24,11 +24,18 @@ BEGIN
       AND reversed_at IS NULL;
   ELSIF lower(COALESCE(OLD.status, '')) IN ('cancelled', 'canceled')
      OR lower(COALESCE(OLD.financial_status, '')) = 'reversed' THEN
-    UPDATE public.vortex_discount_redemptions
+    UPDATE public.vortex_discount_redemptions AS r
     SET reversed_at = NULL
-    WHERE store_id = NEW.store_id
-      AND order_id = NEW.id
-      AND reversed_at IS NOT NULL;
+    WHERE r.store_id = NEW.store_id
+      AND r.order_id = NEW.id
+      AND r.reversed_at IS NOT NULL
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.vortex_kds_orders AS k
+        WHERE k.store_id = NEW.store_id
+          AND k.id = NEW.id
+          AND lower(COALESCE(k.status, '')) IN ('cancelled', 'canceled')
+      );
   END IF;
 
   RETURN NEW;

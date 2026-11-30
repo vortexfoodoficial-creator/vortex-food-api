@@ -323,7 +323,7 @@
 
   <!-- SDK do Supabase e Conexão Central -->
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1"></script>
-  <script src="supabase.js?v=20261119-tab-auth-isolation-7"></script>
+  <script src="supabase.js?v=20261130-coupon-types-1"></script>
 
   <script>
     const defaultCoupons = [];
@@ -360,13 +360,10 @@
     }
 
     async function syncCouponsToCloud() {
-      try {
-        if (typeof dbSaveCoupons === 'function') {
-          await dbSaveCoupons(getCoupons());
-        }
-      } catch (e) {
-        console.error('Erro ao sincronizar cupons no Supabase:', e);
-      }
+      if (typeof dbSaveCoupons !== 'function') throw new Error('Sincronização de cupons indisponível.');
+      const result = await dbSaveCoupons(getCoupons());
+      if (result?.error) throw result.error;
+      return true;
     }
 
     async function renderCoupons() {
@@ -399,7 +396,11 @@
           if (c.status === 'active') activeCount++;
           totalRedeemed += c.usedCount || 0;
 
-          let discountStr = c.type === 'percent' ? `${parseFloat(c.value).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}% OFF` : `R$ ${parseFloat(c.value).toFixed(2).replace('.', ',')} OFF`;
+          const typeLabels = { percent: 'Desconto percentual', fixed: 'Desconto fixo', free_delivery: 'Entrega grátis', product_discount: 'Desconto em produto', free_product: 'Produto grátis', bogo: 'Compre X e leve Y' };
+          let discountStr = typeLabels[c.type] || 'Benefício configurado';
+          if (['percent','product_discount'].includes(c.type)) discountStr += ' · ' + Number(c.value || 0).toLocaleString('pt-BR') + '%';
+          else if (c.type === 'fixed') discountStr += ' · ' + Number(c.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+          else if (c.type === 'bogo') discountStr += ' · ' + (c.buyQty || 1) + ' compra(m), ' + (c.getQty || 1) + ' benefício(s)';
           let minOrderStr = c.minOrder > 0 ? `R$ ${parseFloat(c.minOrder).toFixed(2).replace('.', ',')}` : 'Sem mínimo';
           let usesStr = c.maxUses ? `${c.usedCount || 0} / ${c.maxUses}` : `${c.usedCount || 0} (Ilimitado)`;
           let expStr = c.expiration ? new Date(c.expiration).toLocaleString('pt-BR') : 'Sem expiração';
@@ -418,7 +419,10 @@
                   <div class="coupon-detail-item"><span>Desconto:</span> <strong>${discountStr}</strong></div>
                   <div class="coupon-detail-item"><span>Pedido Mínimo:</span> <strong>${minOrderStr}</strong></div>
                   <div class="coupon-detail-item"><span>Usos / Limite:</span> <strong>${usesStr}</strong></div>
+                  <div class="coupon-detail-item"><span>Início:</span> <strong>${c.startsAt ? new Date(c.startsAt).toLocaleString('pt-BR') : 'Imediato'}</strong></div>
                   <div class="coupon-detail-item"><span>Expiração:</span> <strong>${expStr}</strong></div>
+                  <div class="coupon-detail-item"><span>Usos por cliente:</span> <strong>${c.perCustomerLimit || 'Ilimitado'}</strong></div>
+                  <div class="coupon-detail-item"><span>Canais:</span> <strong>${(c.channels || ['manual','digital']).join(', ')}</strong></div>
                 </div>
               </div>
 

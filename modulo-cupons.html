@@ -393,18 +393,10 @@
       if (savedLogo) { sidebarLogo.src = savedLogo; sidebarLogo.style.display = 'block'; }
     }
 
-    // Os dados locais de cupons e promoções são isolados por estabelecimento.
-    // Nunca reutiliza as chaves globais antigas, que poderiam misturar lojas no mesmo navegador.
-    function getCouponStorageKey(baseKey) {
-      const context = window.VORTEX_AUTH_CONTEXT || {};
-      const storeId = window.VORTEX_ACTIVE_STORE_ID || context.store_id || context.store?.id;
-      return baseKey + '::' + (storeId ? String(storeId) : 'unresolved');
-    }
-
     function getCoupons() {
-      let saved = localStorage.getItem(getCouponStorageKey('vortex_coupons_catalog'));
+      let saved = localStorage.getItem('vortex_coupons_catalog');
       if (!saved) {
-        localStorage.setItem(getCouponStorageKey('vortex_coupons_catalog'), JSON.stringify(defaultCoupons));
+        localStorage.setItem('vortex_coupons_catalog', JSON.stringify(defaultCoupons));
         return defaultCoupons;
       }
       return JSON.parse(saved);
@@ -425,7 +417,7 @@
         if (typeof dbFetchCoupons === 'function') {
           const cloudCoupons = await dbFetchCoupons();
           if (Array.isArray(cloudCoupons)) {
-            localStorage.setItem(getCouponStorageKey('vortex_coupons_catalog'), JSON.stringify(cloudCoupons));
+            localStorage.setItem('vortex_coupons_catalog', JSON.stringify(cloudCoupons));
           }
         }
       } catch (e) {}
@@ -640,14 +632,14 @@
         });
       }
 
-      localStorage.setItem(getCouponStorageKey('vortex_coupons_catalog'), JSON.stringify(coupons));
+      localStorage.setItem('vortex_coupons_catalog', JSON.stringify(coupons));
       try {
         await syncCouponsToCloud();
         closeCouponModal();
         await renderCoupons();
         showNoticeModal('Cupom Salvo!', 'As alterações do cupom foram salvas e sincronizadas na nuvem.', '🏷️');
       } catch (error) {
-        localStorage.setItem(getCouponStorageKey('vortex_coupons_catalog'), previousCoupons);
+        localStorage.setItem('vortex_coupons_catalog', previousCoupons);
         showNoticeModal('Falha na sincronização', error.message || 'O cupom não foi confirmado na nuvem. Nenhuma alteração local foi mantida.', '⚠️');
       }
     }
@@ -685,30 +677,30 @@
       let c = coupons.find(item => String(item.id) === String(id));
       if (!c) return;
       c.status = c.status === 'active' ? 'inactive' : 'active';
-      localStorage.setItem(getCouponStorageKey('vortex_coupons_catalog'), JSON.stringify(coupons));
+      localStorage.setItem('vortex_coupons_catalog', JSON.stringify(coupons));
       try { await syncCouponsToCloud(); await renderCoupons(); }
-      catch (error) { localStorage.setItem(getCouponStorageKey('vortex_coupons_catalog'), previous); await renderCoupons(); showNoticeModal('Falha na sincronização', error.message || 'Não foi possível atualizar o cupom.', '⚠️'); }
+      catch (error) { localStorage.setItem('vortex_coupons_catalog', previous); await renderCoupons(); showNoticeModal('Falha na sincronização', error.message || 'Não foi possível atualizar o cupom.', '⚠️'); }
     }
 
     async function deleteCoupon(id) {
       const previous = JSON.stringify(getCoupons());
       let coupons = JSON.parse(previous).filter(c => String(c.id) !== String(id));
-      localStorage.setItem(getCouponStorageKey('vortex_coupons_catalog'), JSON.stringify(coupons));
+      localStorage.setItem('vortex_coupons_catalog', JSON.stringify(coupons));
       try { await syncCouponsToCloud(); await renderCoupons(); showNoticeModal('Removido', 'Cupom de desconto excluído.', '🗑️'); }
-      catch (error) { localStorage.setItem(getCouponStorageKey('vortex_coupons_catalog'), previous); await renderCoupons(); showNoticeModal('Falha na sincronização', error.message || 'Não foi possível excluir o cupom.', '⚠️'); }
+      catch (error) { localStorage.setItem('vortex_coupons_catalog', previous); await renderCoupons(); showNoticeModal('Falha na sincronização', error.message || 'Não foi possível excluir o cupom.', '⚠️'); }
     }
 
     let automaticPromotions = [];
     async function loadAutomaticPromotions() {
       try {
         const cloud = typeof dbFetchStoreDocument === 'function' ? await dbFetchStoreDocument('promotions') : null;
-        automaticPromotions = Array.isArray(cloud) ? cloud : JSON.parse(localStorage.getItem(getCouponStorageKey('vortex_automatic_promotions')) || '[]');
+        automaticPromotions = Array.isArray(cloud) ? cloud : JSON.parse(localStorage.getItem('vortex_automatic_promotions') || '[]');
       } catch (error) {
         // Uma falha temporária de leitura na nuvem não pode apagar as regras locais.
-        try { automaticPromotions = JSON.parse(localStorage.getItem(getCouponStorageKey('vortex_automatic_promotions')) || '[]'); }
+        try { automaticPromotions = JSON.parse(localStorage.getItem('vortex_automatic_promotions') || '[]'); }
         catch (localError) { automaticPromotions = []; }
       }
-      localStorage.setItem(getCouponStorageKey('vortex_automatic_promotions'), JSON.stringify(automaticPromotions));
+      localStorage.setItem('vortex_automatic_promotions', JSON.stringify(automaticPromotions));
       renderPromotions();
     }
     function renderPromotions() {
@@ -755,7 +747,7 @@
       document.getElementById('promotionActive').checked=!!p.active;
     }
     async function persistPromotions() {
-      localStorage.setItem(getCouponStorageKey('vortex_automatic_promotions'),JSON.stringify(automaticPromotions));
+      localStorage.setItem('vortex_automatic_promotions',JSON.stringify(automaticPromotions));
       if(typeof dbSaveStoreDocument!=='function') throw new Error('Sincronização indisponível.');
       const result=await dbSaveStoreDocument('promotions',automaticPromotions);
       if(result?.error) throw result.error;
@@ -806,13 +798,13 @@
         showNoticeModal('Promoção salva', 'Regra sincronizada com a nuvem.', '⚡');
       } catch (error) {
         automaticPromotions = JSON.parse(previousPromotions);
-        localStorage.setItem(getCouponStorageKey('vortex_automatic_promotions'), previousPromotions);
+        localStorage.setItem('vortex_automatic_promotions', previousPromotions);
         renderPromotions();
         showNoticeModal('Erro ao sincronizar', error.message || 'Não foi possível salvar a promoção.', '⚠️');
       }
     }
-    async function togglePromotion(id) { const previous=JSON.stringify(automaticPromotions);automaticPromotions=automaticPromotions.map(p=>String(p.id)===String(id)?{...p,active:!p.active}:p);try{await persistPromotions();}catch(error){automaticPromotions=JSON.parse(previous);localStorage.setItem(getCouponStorageKey('vortex_automatic_promotions'),previous);renderPromotions();showNoticeModal('Erro',error.message||'Não foi possível atualizar.','⚠️');} }
-    async function deletePromotion(id) { const previous=JSON.stringify(automaticPromotions);automaticPromotions=automaticPromotions.filter(p=>String(p.id)!==String(id));try{await persistPromotions();}catch(error){automaticPromotions=JSON.parse(previous);localStorage.setItem(getCouponStorageKey('vortex_automatic_promotions'),previous);renderPromotions();showNoticeModal('Erro',error.message||'Não foi possível excluir.','⚠️');} }
+    async function togglePromotion(id) { const previous=JSON.stringify(automaticPromotions);automaticPromotions=automaticPromotions.map(p=>String(p.id)===String(id)?{...p,active:!p.active}:p);try{await persistPromotions();}catch(error){automaticPromotions=JSON.parse(previous);localStorage.setItem('vortex_automatic_promotions',previous);renderPromotions();showNoticeModal('Erro',error.message||'Não foi possível atualizar.','⚠️');} }
+    async function deletePromotion(id) { const previous=JSON.stringify(automaticPromotions);automaticPromotions=automaticPromotions.filter(p=>String(p.id)!==String(id));try{await persistPromotions();}catch(error){automaticPromotions=JSON.parse(previous);localStorage.setItem('vortex_automatic_promotions',previous);renderPromotions();showNoticeModal('Erro',error.message||'Não foi possível excluir.','⚠️');} }
 
     function showNoticeModal(title, desc, icon) {
       document.getElementById('noticeIcon').innerText = icon || '🎉';

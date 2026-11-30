@@ -259,8 +259,12 @@
         <div class="form-group" style="flex:1;">
           <label for="couponType">Tipo de Desconto *:</label>
           <select id="couponType" onchange="updateValueLabel()">
-            <option value="percent">Porcentagem (%)</option>
-            <option value="fixed">Valor Fixo (R$)</option>
+            <option value="percent">Desconto percentual no pedido</option>
+            <option value="fixed">Desconto fixo no pedido</option>
+            <option value="free_delivery">Entrega grátis</option>
+            <option value="product_discount">Desconto em produto específico</option>
+            <option value="free_product">Produto grátis</option>
+            <option value="bogo">Compre X e leve Y</option>
           </select>
         </div>
         <div class="form-group" style="flex:1;">
@@ -286,10 +290,14 @@
         </div>
       </div>
 
-      <div class="form-group">
-        <label for="couponExpiration">Validade / Expiração:</label>
-        <input type="datetime-local" id="couponExpiration">
-      </div>
+      <div class="form-group"><label for="couponProductId">Produto beneficiado (ID do produto):</label><input type="text" id="couponProductId" placeholder="ID do produto no catálogo"></div>
+      <div class="form-group"><label for="couponFreeProductId">Produto grátis / produto Y (ID):</label><input type="text" id="couponFreeProductId" placeholder="ID do produto concedido"></div>
+      <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="couponBuyQty">Quantidade X:</label><input type="number" id="couponBuyQty" min="1" max="99" value="1"></div><div class="form-group" style="flex:1;"><label for="couponGetQty">Quantidade Y:</label><input type="number" id="couponGetQty" min="1" max="99" value="1"></div></div>
+      <div class="form-group"><label for="couponGetDiscount">Desconto no item Y (%; 100 = grátis):</label><input type="number" id="couponGetDiscount" min="1" max="100" value="100"></div>
+      <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="couponPerCustomer">Usos por cliente:</label><input type="number" id="couponPerCustomer" min="1" placeholder="Vazio = ilimitado"></div><div class="form-group" style="flex:1;"><label for="couponStartsAt">Início da validade:</label><input type="datetime-local" id="couponStartsAt"></div></div>
+      <div class="form-group"><label for="couponChannels">Canais permitidos:</label><select id="couponChannels" multiple size="2"><option value="manual" selected>Pedidos manuais</option><option value="digital" selected>Cardápio digital</option></select></div>
+      <div class="form-group"><label><input type="checkbox" id="couponStackable" style="width:auto;margin-right:8px;">Permitir combinar com outras promoções</label></div>
+      <div class="form-group"><label for="couponExpiration">Validade / Expiração:</label><input type="datetime-local" id="couponExpiration"></div>
 
       <div class="form-group">
         <label for="couponStatus">Status:</label>
@@ -437,19 +445,205 @@
       const wrapper = document.getElementById('couponValueWrapper');
       const symbol = document.getElementById('couponValueSymbol');
 
-      if (type === 'percent') {
-        label.innerText = 'Valor (%): *';
-        wrapper.className = 'input-suffix-wrapper';
-        symbol.innerText = '%';
-        symbol.style.right = '12px';
-        symbol.style.left = 'auto';
-      } else {
-        label.innerText = 'Valor (R$): *';
-        wrapper.className = 'input-prefix-wrapper';
-        symbol.innerText = 'R$';
-        symbol.style.left = '10px';
-        symbol.style.right = 'auto';
+      const noValue = ['free_delivery','free_product'].includes(type);
+      const percent = ['percent','product_discount'].includes(type);
+      label.innerText = noValue ? 'Este benefício não exige valor' : (percent ? 'Valor (%): *' : 'Valor (R$): *');
+      wrapper.style.display = noValue ? 'none' : 'flex';
+      wrapper.className = percent ? 'input-suffix-wrapper' : 'input-prefix-wrapper';
+      symbol.innerText = percent ? '%' : 'R
+    }
+
+    function maskCurrencyInput(input) {
+      let value = input.value.replace(/\D/g, '');
+      if (!value) {
+        input.value = '';
+        return;
       }
+      const numeric = parseFloat(value) / 100;
+      input.value = numeric.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function parseCurrencyToFloat(valStr) {
+      if (!valStr) return 0;
+      let cleaned = valStr.toString().replace(/\./g, '').replace(',', '.');
+      return parseFloat(cleaned) || 0;
+    }
+
+    function formatFloatToCurrencyStr(num) {
+      if (isNaN(num) || num === 0) return '';
+      return num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function openCouponModal() {
+      document.getElementById('editCouponId').value = '';
+      document.getElementById('couponModalTitle').innerText = 'Criar Cupom de Desconto';
+      document.getElementById('couponCode').value = '';
+      document.getElementById('couponType').value = 'percent';
+      document.getElementById('couponValue').value = '';
+      document.getElementById('couponMinOrder').value = '';
+      document.getElementById('couponMaxUses').value = '';
+      document.getElementById('couponExpiration').value = '';
+      document.getElementById('couponProductId').value = '';
+      document.getElementById('couponFreeProductId').value = '';
+      document.getElementById('couponBuyQty').value = '1';
+      document.getElementById('couponGetQty').value = '1';
+      document.getElementById('couponGetDiscount').value = '100';
+      document.getElementById('couponPerCustomer').value = '';
+      document.getElementById('couponStartsAt').value = '';
+      Array.from(document.getElementById('couponChannels').options).forEach(option => option.selected = true);
+      document.getElementById('couponStackable').checked = false;
+      document.getElementById('couponStatus').value = 'active';
+      updateValueLabel();
+      document.getElementById('couponModal').classList.add('active');
+    }
+
+    function closeCouponModal() {
+      document.getElementById('couponModal').classList.remove('active');
+    }
+
+    async function saveCoupon() {
+      const code = document.getElementById('couponCode').value.toUpperCase().trim();
+      const type = document.getElementById('couponType').value;
+      const value = parseCurrencyToFloat(document.getElementById('couponValue').value);
+      const minOrder = parseCurrencyToFloat(document.getElementById('couponMinOrder').value);
+      const productId = document.getElementById('couponProductId').value.trim();
+      const freeProductId = document.getElementById('couponFreeProductId').value.trim();
+      const buyQty = Math.max(1, parseInt(document.getElementById('couponBuyQty').value) || 1);
+      const getQty = Math.max(1, parseInt(document.getElementById('couponGetQty').value) || 1);
+      const getDiscount = Math.min(100, Math.max(1, parseFloat(document.getElementById('couponGetDiscount').value) || 100));
+      const perCustomerLimit = parseInt(document.getElementById('couponPerCustomer').value) || null;
+      const startsAt = document.getElementById('couponStartsAt').value || null;
+      const channels = Array.from(document.getElementById('couponChannels').selectedOptions).map(option => option.value);
+      const stackable = document.getElementById('couponStackable').checked;
+      const maxUses = parseInt(document.getElementById('couponMaxUses').value) || null;
+      const expiration = document.getElementById('couponExpiration').value;
+      const status = document.getElementById('couponStatus').value;
+
+      const requiresValue = !['free_delivery','free_product'].includes(type);
+      if (!code || (requiresValue && value <= 0) ||
+          (['product_discount','free_product'].includes(type) && !productId && !freeProductId) ||
+          (type === 'bogo' && (!productId || !freeProductId))) {
+        showNoticeModal('Atenção', 'Confira o código, o valor e os produtos exigidos pelo tipo de benefício.', '⚠️');
+        return;
+      }
+
+      let coupons = getCoupons();
+      const id = document.getElementById('editCouponId').value;
+
+      if (id) {
+        let c = coupons.find(item => String(item.id) === String(id));
+        if (c) {
+          c.code = code;
+          c.type = type;
+          c.value = value;
+          c.minOrder = minOrder;
+          c.maxUses = maxUses;
+          c.expiration = expiration;
+          c.productId = productId;
+          c.freeProductId = freeProductId;
+          c.buyQty = buyQty;
+          c.getQty = getQty;
+          c.getDiscount = getDiscount;
+          c.perCustomerLimit = perCustomerLimit;
+          c.startsAt = startsAt;
+          c.channels = channels.length ? channels : ['manual','digital'];
+          c.stackable = stackable;
+          c.status = status;
+        }
+      } else {
+        if (coupons.some(c => c.code === code)) {
+          showNoticeModal('Erro', 'Já existe um cupom com este código.', '⚠️');
+          return;
+        }
+        coupons.push({
+          id: 'c_' + Date.now(),
+          code, type, value, minOrder, maxUses, usedCount: 0, expiration,
+          productId, freeProductId, buyQty, getQty, getDiscount,
+          perCustomerLimit, startsAt, channels: channels.length ? channels : ['manual','digital'],
+          stackable, status
+        });
+      }
+
+      localStorage.setItem('vortex_coupons_catalog', JSON.stringify(coupons));
+      await syncCouponsToCloud();
+
+      closeCouponModal();
+      renderCoupons();
+      showNoticeModal('Cupom Salvo!', 'As alterações do cupom foram salvas e sincronizadas na nuvem.', '🏷️');
+    }
+
+    function editCoupon(id) {
+      let coupons = getCoupons();
+      let c = coupons.find(item => String(item.id) === String(id));
+      if (!c) return;
+
+      openCouponModal();
+      document.getElementById('editCouponId').value = c.id;
+      document.getElementById('couponModalTitle').innerText = 'Editar Cupom';
+      document.getElementById('couponCode').value = c.code;
+      document.getElementById('couponType').value = c.type;
+      document.getElementById('couponValue').value = formatFloatToCurrencyStr(c.value);
+      document.getElementById('couponMinOrder').value = formatFloatToCurrencyStr(c.minOrder);
+      document.getElementById('couponMaxUses').value = c.maxUses || '';
+      document.getElementById('couponExpiration').value = c.expiration || '';
+      document.getElementById('couponProductId').value = c.productId || '';
+      document.getElementById('couponFreeProductId').value = c.freeProductId || '';
+      document.getElementById('couponBuyQty').value = c.buyQty || 1;
+      document.getElementById('couponGetQty').value = c.getQty || 1;
+      document.getElementById('couponGetDiscount').value = c.getDiscount || 100;
+      document.getElementById('couponPerCustomer').value = c.perCustomerLimit || '';
+      document.getElementById('couponStartsAt').value = c.startsAt || '';
+      Array.from(document.getElementById('couponChannels').options).forEach(option => option.selected = (c.channels || ['manual','digital']).includes(option.value));
+      document.getElementById('couponStackable').checked = !!c.stackable;
+      document.getElementById('couponStatus').value = c.status;
+      updateValueLabel();
+    }
+
+    async function toggleCouponStatus(id) {
+      let coupons = getCoupons();
+      let c = coupons.find(item => String(item.id) === String(id));
+      if (c) {
+        c.status = c.status === 'active' ? 'inactive' : 'active';
+        localStorage.setItem('vortex_coupons_catalog', JSON.stringify(coupons));
+        await syncCouponsToCloud();
+        renderCoupons();
+      }
+    }
+
+    async function deleteCoupon(id) {
+      let coupons = getCoupons();
+      coupons = coupons.filter(c => String(c.id) !== String(id));
+      localStorage.setItem('vortex_coupons_catalog', JSON.stringify(coupons));
+      await syncCouponsToCloud();
+      renderCoupons();
+      showNoticeModal('Removido', 'Cupom de desconto excluído.', '🗑️');
+    }
+
+    function showNoticeModal(title, desc, icon) {
+      document.getElementById('noticeIcon').innerText = icon || '🎉';
+      document.getElementById('noticeTitle').innerText = title;
+      document.getElementById('noticeDesc').innerText = desc;
+      document.getElementById('noticeModal').classList.add('active');
+    }
+
+    function closeNoticeModal() {
+      document.getElementById('noticeModal').classList.remove('active');
+    }
+
+    setInterval(() => {
+      document.getElementById('currentTimeHeader').innerText = new Date().toLocaleTimeString('pt-BR');
+    }, 1000);
+
+    window.onload = function() {
+      renderCoupons();
+    };
+  </script>
+</body>
+</html>
+;
+      symbol.style.right = percent ? '12px' : 'auto';
+      symbol.style.left = percent ? 'auto' : '10px';
+      document.getElementById('couponValue').required = !noValue;
     }
 
     function maskCurrencyInput(input) {

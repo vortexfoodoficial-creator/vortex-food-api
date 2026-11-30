@@ -1,4 +1,4 @@
--- VORTEX FUSION
+-- VORTEX FOOD
 -- Preserva o histórico de resgates, mas devolve a utilização disponível
 -- quando a venda é cancelada/revertida.
 -- NÃO executar até receber a confirmação de que o pacote de migrações está pronto.

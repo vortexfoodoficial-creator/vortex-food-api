@@ -149,6 +149,8 @@ BEGIN
     RETURN jsonb_build_object(
       'success', true,
       'idempotent', true,
+      'sale_status', v_existing_sale.status,
+      'order_status', v_existing_order.status,
       'sale', jsonb_build_object('success', true, 'sale_id', v_order_id, 'idempotent', true),
       'order', jsonb_build_object('success', true, 'order_id', v_order_id, 'idempotent', true),
       'financials', jsonb_build_object(

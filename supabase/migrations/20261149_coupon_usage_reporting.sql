@@ -1,4 +1,4 @@
--- VORTEX FUSION
+-- VORTEX FOOD
 -- Leitura dos resgates reais de cupons pelo painel administrativo.
 -- Os contadores são derivados do ledger protegido, nunca do JSON editável do cupom.
 -- NÃO executar até receber a confirmação de que o pacote de migrações está pronto.

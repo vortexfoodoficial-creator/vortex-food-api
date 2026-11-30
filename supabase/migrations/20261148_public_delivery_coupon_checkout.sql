@@ -1,4 +1,4 @@
--- VORTEX FUSION
+-- VORTEX FOOD
 -- Integra cupons no checkout público de delivery sem duplicar a lógica de
 -- validação de itens, código de entrega, rate limit e idempotência existente.
 -- A taxa de entrega pública ainda não é calculada nesta etapa; por isso

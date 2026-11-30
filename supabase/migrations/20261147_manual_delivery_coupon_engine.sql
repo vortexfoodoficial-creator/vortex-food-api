@@ -113,8 +113,7 @@ BEGIN
     RAISE EXCEPTION 'Este cupom ainda não começou.';
   END IF;
   IF NULLIF(v_coupon->>'expiration', '') IS NOT NULL
-     AND ((v_coupon->>'expiration')::date + interval '1 day')
-         AT TIME ZONE 'America/Sao_Paulo' <= now() THEN
+     AND (v_coupon->>'expiration')::timestamp AT TIME ZONE 'America/Sao_Paulo' <= now() THEN
     RAISE EXCEPTION 'Este cupom expirou.';
   END IF;
 

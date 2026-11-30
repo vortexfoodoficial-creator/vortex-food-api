@@ -250,7 +250,7 @@ BEGIN
   INTO v_items_total
   FROM jsonb_array_elements(v_items) AS x(item);
 
-  IF v_subtotal=0 AND v_delivery_fee=0 AND v_discount=0 AND v_delivery_discount=0 THEN
+  IF v_subtotal=0 AND v_items_total>0 THEN
     v_subtotal := v_items_total;
   END IF;
   IF round(v_items_total,2)<>round(v_subtotal,2)

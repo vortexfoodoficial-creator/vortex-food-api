@@ -27,6 +27,7 @@ BEGIN
     FROM public.vortex_discount_redemptions
     WHERE store_id = p_store_id
       AND discount_kind = 'coupon'
+      AND reversed_at IS NULL
     GROUP BY discount_id
   ) AS usage;
 

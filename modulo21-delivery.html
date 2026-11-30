@@ -614,7 +614,7 @@
         productDiscount: 0,
         deliveryFee,
         deliveryDiscount,
-        total: Math.max(0, subtotal - deliveryDiscount + deliveryFee - deliveryFee),
+        total: Math.max(0, subtotal + deliveryFee - deliveryDiscount),
         courierDue: deliveryPricing.courierDue == null ? null : Math.max(0, Number(deliveryPricing.courierDue) || 0)
       };
     }
@@ -2644,14 +2644,27 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         return;
       }
 
-      const total = deliveryCart.reduce((acc, item) => acc + (item.price * item.qty), 0);
+      const feeReady = await refreshDeliveryFeeQuote(true);
+      if (!feeReady) {
+        const needsManualAgreement = String(JSON.parse(localStorage.getItem('vortex_store_settings') || '{}').deliveryType || 'bairro') === 'combinar';
+        if (needsManualAgreement || !window.confirm('A taxa não está configurada para esta localização. Deseja registrar o pedido sem cobrar taxa de entrega?')) {
+          showNoticeModal('Taxa de entrega não configurada', deliveryPricing.message || 'Confira as configurações de entrega antes de continuar.', '⚠️');
+          return;
+        }
+        deliveryPricing = { status: 'ready', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, message: 'Pedido registrado sem taxa de entrega por decisão da equipe.' };
+        const feeHost = document.getElementById('deliveryFeeSummary');
+        if (feeHost) feeHost.textContent = deliveryPricing.message;
+      }
+
+      const totals = getDeliveryOrderTotals();
+      const total = totals.total;
       const payment = document.getElementById('paymentMethodSelect').value;
       const paymentStatus = payment === 'Pix' ? (document.getElementById('pixPaidSelect')?.value || 'pending') : null;
       let cashGivenVal = 0;
       let changeVal = 0;
       if (payment === 'Dinheiro') {
         if (rawCashGiven < total) {
-          showNoticeModal('Valor Insuficiente', 'O valor informado para o troco é menor que o total.', '⚠️');
+          showNoticeModal('Valor Insuficiente', 'O valor informado para o troco é menor que o total com a entrega.', '⚠️');
           return;
         }
         cashGivenVal = rawCashGiven;
@@ -2681,8 +2694,11 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         client: clientName + ' (' + clientPhone + ')',
         channel: 'Delivery 🛵',
         total: total,
-        subtotal: total,
-        discount: 0,
+        subtotal: totals.subtotal,
+        discount: totals.productDiscount,
+        deliveryFee: totals.deliveryFee,
+        deliveryDiscount: totals.deliveryDiscount,
+        courierDue: totals.courierDue,
         pay_method: payment,
         status: 'finished',
         date: todayDateStr,
@@ -2707,6 +2723,11 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         observation: observation,
         items: [...deliveryCart],
         total: total,
+        subtotal: totals.subtotal,
+        discount: totals.productDiscount,
+        deliveryFee: totals.deliveryFee,
+        deliveryDiscount: totals.deliveryDiscount,
+        courierDue: totals.courierDue,
         status: 'new',
         date: todayDateStr,
         dateFormatted: dateFormatted,
@@ -2737,6 +2758,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
 
       deliveryCart = [];
       rawCashGiven = 0;
+      deliveryPricing = { status: 'pending', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, message: 'Informe o endereço para calcular a taxa.' };
       ['clientNameInput','clientPhoneInput','cepInput','streetNumberInput','streetInput','neighborhoodInput','cityInput','stateInput','complementInput','refInput','deliveryObsInput','cashGivenInput'].forEach(id => {
         const field = document.getElementById(id);
         if (field) field.value = '';

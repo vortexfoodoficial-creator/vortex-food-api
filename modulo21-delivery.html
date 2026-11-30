@@ -420,7 +420,7 @@
           <span id="deliveryTotalDisplay" style="color:var(--success);">R$ 0,00</span>
         </div>
 
-        <button class="btn-submit" onclick="submitDeliveryOrder()">Enviar Pedido p/ Cozinha 🛵</button>
+        <button class="btn-submit" id="submitDeliveryOrderButton" onclick="submitDeliveryOrder()">Enviar Pedido p/ Cozinha 🛵</button>
       </div>
 
       <div class="card-box">
@@ -2842,6 +2842,17 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
     }
 
     async function submitDeliveryOrder() {
+      const button = document.getElementById('submitDeliveryOrderButton');
+      if (button?.disabled) return;
+      if (button) button.disabled = true;
+      try {
+        await submitDeliveryOrderInternal();
+      } finally {
+        if (button) button.disabled = false;
+      }
+    }
+
+    async function submitDeliveryOrderInternal() {
       const clientName = document.getElementById('clientNameInput').value.trim();
       const clientPhone = document.getElementById('clientPhoneInput').value.trim();
       const cep = document.getElementById('cepInput').value.trim();
@@ -2887,7 +2898,8 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         }
       }
 
-      if (!deliveryPricing.quoteId) {
+      const deliveryQuoteId = deliveryPricing.quoteId;
+      if (!deliveryQuoteId) {
         showNoticeModal('Cotação não validada', 'Não foi possível confirmar no servidor a taxa e o repasse desta entrega. Atualize o endereço e tente novamente.', '⚠️');
         return;
       }
@@ -3032,7 +3044,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
           p_sale: newSaleRecord,
           p_order: newOrder,
           p_coupon_code: appliedDeliveryCoupon?.code || null,
-          p_quote_id: deliveryPricing.quoteId
+          p_quote_id: deliveryQuoteId
         });
         if (atomicResult.error) throw atomicResult.error;
         if (!atomicResult.data || atomicResult.data.success !== true) throw new Error("A venda e o pedido não foram confirmados juntos.");

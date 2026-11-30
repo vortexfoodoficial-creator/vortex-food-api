@@ -71,7 +71,7 @@ BEGIN
     v_qty := COALESCE(NULLIF(v_item->>'qty', '')::integer,
                       NULLIF(v_item->>'quantity', '')::integer, 0);
     v_price := COALESCE(NULLIF(v_item->>'price', '')::numeric, 0);
-    IF v_item_id IS NULL OR v_qty < 1 OR v_qty > 100 OR v_price < 0 THEN
+    IF (v_code <> '' AND v_item_id IS NULL) OR v_qty < 1 OR v_qty > 100 OR v_price < 0 THEN
       RAISE EXCEPTION 'Há um item inválido no pedido.';
     END IF;
     v_subtotal := v_subtotal + round(v_price * v_qty, 2);

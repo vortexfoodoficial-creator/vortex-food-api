@@ -159,8 +159,9 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public
 AS $function$
 DECLARE
-  v_origin text := COALESCE(to_jsonb(NEW)->>'channel', to_jsonb(NEW)->>'origin', '');
+  v_origin text;
 BEGIN
+  v_origin := COALESCE(to_jsonb(NEW)->>'channel', to_jsonb(NEW)->>'origin', '');
   IF v_origin ILIKE '%delivery%'
      AND v_origin NOT ILIKE '%online%'
      AND current_setting('vortex.delivery_fee_quote_validated', true) IS DISTINCT FROM '1' THEN

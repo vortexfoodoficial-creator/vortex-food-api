@@ -326,7 +326,7 @@ BEGIN
        OR v_existing.date IS DISTINCT FROM v_date
        OR v_existing.items IS DISTINCT FROM v_items
        OR v_existing.total IS DISTINCT FROM v_total
-       OR v_existing.subtotal IS DISTINCT FROM v_subtotal
+       OR COALESCE(NULLIF(v_existing.subtotal,0),v_items_total) IS DISTINCT FROM v_subtotal
        OR v_existing.discount IS DISTINCT FROM v_discount
        OR v_existing.delivery_fee IS DISTINCT FROM v_delivery_fee
        OR v_existing.delivery_discount IS DISTINCT FROM v_delivery_discount

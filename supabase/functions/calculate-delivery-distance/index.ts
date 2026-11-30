@@ -592,8 +592,13 @@ Deno.serve(async (req: Request) => {
     if (contextError || !context?.store_id || !Array.isArray(context.permissions)) {
       return respond(403, { error: "Não foi possível validar o estabelecimento e as permissões." });
     }
-    if (!context.permissions.includes("delivery.dispatch_manage")) {
-      return respond(403, { error: "Seu perfil não pode calcular distâncias das rotas." });
+    const isCustomerFeeQuote = body.action === "quote_customer_fee";
+    if (isCustomerFeeQuote
+      ? !context.permissions.includes("delivery.manage")
+      : !context.permissions.includes("delivery.dispatch_manage")) {
+      return respond(403, { error: isCustomerFeeQuote
+        ? "Seu perfil não pode calcular a taxa de entrega."
+        : "Seu perfil não pode calcular distâncias das rotas." });
     }
     const storeId = String(context.store_id);
 
@@ -611,6 +616,104 @@ Deno.serve(async (req: Request) => {
     // precisam geocodificar o endereço da loja para confirmar um ponto de entrega.
     if (!originRaw && body.action !== "resolve_route_locations") {
       return respond(422, { error: "Cadastre o endereço completo do estabelecimento nas Configurações do Sistema." });
+    }
+
+    if (body.action === "quote_customer_fee") {
+      const address = cleanAddress(body.address);
+      const neighborhood = cleanAddress(body.neighborhood);
+      const subtotal = Number(body.subtotal);
+      if (!address || !Number.isFinite(subtotal) || subtotal < 0) {
+        return respond(400, { error: "Informe o endereço e o subtotal válido do pedido." });
+      }
+
+      const parseMoney = (value: unknown): number | null => {
+        if (value == null || value === "") return null;
+        let raw = String(value).trim().replace(/[^0-9,.-]/g, "");
+        if (raw.includes(",")) raw = raw.replace(/\./g, "").replace(",", ".");
+        const parsed = Number(raw);
+        return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+      };
+      const findRangeAmount = (ranges: unknown, amountKey: string, km: number): number | null => {
+        if (!Array.isArray(ranges)) return null;
+        const found = ranges.find((entry: any) => {
+          const start = parseMoney(entry?.kmStart) ?? 0;
+          const end = parseMoney(entry?.kmEnd);
+          return km >= start && (end == null || km <= end);
+        }) as any;
+        return found ? parseMoney(found[amountKey]) : null;
+      };
+      const normalizeNeighborhood = (value: unknown) => cleanAddress(value)
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+      const neighborhoodEntry = (entries: unknown, amountKey: string) => {
+        if (!Array.isArray(entries)) return null;
+        const target = normalizeNeighborhood(neighborhood);
+        const found = entries.find((entry: any) =>
+          normalizeNeighborhood(entry?.name) === target && target
+        ) as any;
+        return found ? parseMoney(found[amountKey]) : null;
+      };
+
+      const originLocation = await geocode(originRaw, orsApiKey, settings, { role: "store_origin" });
+      const destinationLocation = await geocode(address, orsApiKey, settings, { role: "customer_destination" });
+      const route = await orsRequest("/openrouteservice/v2/directions/" + ORS_PROFILE + "/json", orsApiKey, {
+        method: "POST",
+        body: JSON.stringify({
+          coordinates: [originLocation.coordinates, destinationLocation.coordinates],
+          instructions: false,
+          units: "m",
+        }),
+      });
+      const meters = Number(route?.routes?.[0]?.summary?.distance);
+      if (!Number.isFinite(meters) || meters <= 0) {
+        return respond(422, { error: "Não foi encontrada uma rota viária válida para calcular a taxa." });
+      }
+      const distanceKm = Math.ceil(meters / 10) / 100;
+      const deliveryType = String(settings.deliveryType || "bairro");
+      let deliveryFee: number | null = null;
+      if (deliveryType === "km") {
+        deliveryFee = findRangeAmount(settings.kmRangesData, "price", distanceKm);
+      } else if (deliveryType === "bairro") {
+        deliveryFee = neighborhoodEntry(settings.bairrosData, "fee");
+      } else if (deliveryType === "fixa") {
+        deliveryFee = parseMoney(settings.fixedDeliveryPrice);
+      } else {
+        return respond(422, { error: "A taxa está definida como 'a combinar'. Informe o valor combinado manualmente antes de registrar o pedido." });
+      }
+      if (deliveryFee == null) deliveryFee = parseMoney(settings.defaultDeliveryFee);
+      if (deliveryFee == null) {
+        return respond(422, {
+          success: false,
+          code: "delivery_fee_not_configured",
+          message: "Taxa não configurada para esta localização. Confira as regras de entrega nas Configurações.",
+          distance_km: distanceKm,
+        });
+      }
+
+      const freeDeliveryMin = parseMoney(settings.freeDeliveryMin);
+      const freeBySetting = settings.freeDelivery === true &&
+        (freeDeliveryMin == null || subtotal >= freeDeliveryMin);
+      const deliveryDiscount = freeBySetting ? deliveryFee : 0;
+
+      let courierDue: number | null = null;
+      const courierMode = String(settings.courierPaymentMode || "fixed");
+      if (courierMode === "fixed") {
+        courierDue = parseMoney(settings.courierPaymentFixedAmount);
+      } else if (courierMode === "neighborhood") {
+        courierDue = neighborhoodEntry(settings.courierPaymentNeighborhoodsData, "amount");
+      } else if (courierMode === "per_km") {
+        courierDue = findRangeAmount(settings.courierPaymentKmRangesData, "amount", distanceKm);
+      }
+
+      return respond(200, {
+        success: true,
+        distance_km: distanceKm,
+        delivery_fee: deliveryFee,
+        delivery_discount: deliveryDiscount,
+        customer_delivery_charge: Math.max(0, deliveryFee - deliveryDiscount),
+        courier_due: courierDue,
+        location_precision: destinationLocation.precision,
+        location_source: destinationLocation.source,
+      });
     }
 
     // Resolve e persiste somente a localização das paradas quando o modo de remuneração

@@ -646,6 +646,7 @@ Deno.serve(async (req: Request) => {
         user_id: userData.user.id,
         address_hash: addressHash,
         quote_status: "pending",
+        subtotal,
         delivery_fee: 0,
         delivery_discount: 0,
         courier_due: null,
@@ -666,6 +667,7 @@ Deno.serve(async (req: Request) => {
       ) => {
         const { error } = await admin.from("vortex_delivery_fee_quotes").update({
           quote_status: quoteStatus,
+          subtotal,
           delivery_fee: deliveryFee,
           delivery_discount: deliveryDiscount,
           courier_due: courierDue,

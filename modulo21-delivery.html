@@ -319,18 +319,18 @@
           </div>
           <div class="form-group">
             <label for="streetNumberInput">Número da Residência *:</label>
-            <input type="text" id="streetNumberInput" placeholder="Ex: 142">
+            <input type="text" id="streetNumberInput" placeholder="Ex: 142" onchange="refreshDeliveryFeeQuote()">
           </div>
         </div>
 
         <div class="form-group">
           <label for="streetInput">Rua / Logradouro (Automático):</label>
-          <input type="text" id="streetInput" placeholder="Aguardando CEP...">
+          <input type="text" id="streetInput" placeholder="Aguardando CEP..." onchange="refreshDeliveryFeeQuote()">
         </div>
 
         <div class="form-group">
           <label for="neighborhoodInput">Bairro (Automático - Usado na Rota):</label>
-          <input type="text" id="neighborhoodInput" placeholder="Aguardando CEP...">
+          <input type="text" id="neighborhoodInput" placeholder="Aguardando CEP..." onchange="refreshDeliveryFeeQuote()">
         </div>
 
         <div class="form-row">
@@ -352,6 +352,13 @@
         <div class="form-group">
           <label for="refInput">Ponto de Referência (Opcional):</label>
           <input type="text" id="refInput" placeholder="Ex: Próximo à praça central">
+        </div>
+        <div id="deliveryFeeSummary" style="padding:10px 12px;border:1px solid var(--border);border-radius:9px;background:var(--bg-main);font-size:.82rem;color:var(--text-muted);margin:8px 0 12px;">
+          Informe o endereço para calcular a taxa de entrega conforme as configurações da loja.
+        </div>
+        <div class="form-group" id="manualDeliveryFeeGroup" style="display:none;">
+          <label for="manualDeliveryFeeInput">Taxa combinada com o cliente (R$):</label>
+          <input type="text" id="manualDeliveryFeeInput" placeholder="Informe o valor combinado" oninput="refreshDeliveryFeeQuote()">
         </div>
 
         <div class="form-group">
@@ -580,6 +587,140 @@
   <script>
     let deliveryCart = [];
     let rawCashGiven = 0;
+    let deliveryPricing = {
+      status: 'pending',
+      deliveryFee: 0,
+      deliveryDiscount: 0,
+      courierDue: null,
+      distanceKm: null,
+      message: 'Informe o endereço para calcular a taxa.'
+    };
+    let deliveryFeeQuoteSequence = 0;
+
+    function parseDeliveryCurrency(value) {
+      if (value == null || value === '') return null;
+      let raw = String(value).trim().replace(/[^0-9,.-]/g, '');
+      if (raw.includes(',')) raw = raw.replace(/\./g, '').replace(',', '.');
+      const amount = Number(raw);
+      return Number.isFinite(amount) && amount >= 0 ? amount : null;
+    }
+
+    function getDeliveryOrderTotals() {
+      const subtotal = deliveryCart.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 0), 0);
+      const deliveryFee = deliveryPricing.status === 'ready' ? Math.max(0, Number(deliveryPricing.deliveryFee) || 0) : 0;
+      const deliveryDiscount = deliveryPricing.status === 'ready' ? Math.min(deliveryFee, Math.max(0, Number(deliveryPricing.deliveryDiscount) || 0)) : 0;
+      return {
+        subtotal,
+        productDiscount: 0,
+        deliveryFee,
+        deliveryDiscount,
+        total: Math.max(0, subtotal - deliveryDiscount + deliveryFee - deliveryFee),
+        courierDue: deliveryPricing.courierDue == null ? null : Math.max(0, Number(deliveryPricing.courierDue) || 0)
+      };
+    }
+
+    async function refreshDeliveryFeeQuote(force = false) {
+      const sequence = ++deliveryFeeQuoteSequence;
+      const street = document.getElementById('streetInput')?.value.trim() || '';
+      const number = document.getElementById('streetNumberInput')?.value.trim() || '';
+      const neighborhood = document.getElementById('neighborhoodInput')?.value.trim() || '';
+      const city = document.getElementById('cityInput')?.value.trim() || '';
+      const state = document.getElementById('stateInput')?.value.trim() || '';
+      const cep = document.getElementById('cepInput')?.value.trim() || '';
+      const complement = document.getElementById('complementInput')?.value.trim() || '';
+      const ref = document.getElementById('refInput')?.value.trim() || '';
+      const host = document.getElementById('deliveryFeeSummary');
+      const manualGroup = document.getElementById('manualDeliveryFeeGroup');
+      const manualInput = document.getElementById('manualDeliveryFeeInput');
+      if (!street || !number || !neighborhood) {
+        deliveryPricing = { status: 'pending', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, message: 'Informe rua, número e bairro para calcular a taxa.' };
+        if (host) host.textContent = deliveryPricing.message;
+        if (manualGroup) manualGroup.style.display = 'none';
+        updateDeliveryTotalDisplay();
+        return false;
+      }
+
+      let settings = {};
+      try {
+        settings = JSON.parse(localStorage.getItem('vortex_store_settings') || '{}') || {};
+        if (typeof dbFetchStoreDocument === 'function') {
+          const cloudSettings = await dbFetchStoreDocument('settings');
+          if (cloudSettings && typeof cloudSettings === 'object') {
+            settings = cloudSettings;
+            localStorage.setItem('vortex_store_settings', JSON.stringify(cloudSettings));
+          }
+        }
+      } catch (error) {}
+      if (sequence !== deliveryFeeQuoteSequence) return false;
+
+      const deliveryType = String(settings.deliveryType || 'bairro');
+      const address = street + ', Nº ' + number + ' - ' + neighborhood +
+        (city && state ? ', ' + city + ' - ' + state : city ? ', ' + city : '') +
+        (cep ? ' | CEP: ' + cep : '') +
+        (complement ? ' | ' + complement : '') +
+        (ref ? ' | Ref: ' + ref : '');
+
+      if (manualGroup) manualGroup.style.display = deliveryType === 'combinar' ? 'block' : 'none';
+      if (deliveryType === 'combinar') {
+        const agreedFee = parseDeliveryCurrency(manualInput?.value);
+        if (agreedFee == null) {
+          deliveryPricing = { status: 'not_configured', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, message: 'Taxa a combinar: informe o valor acertado com o cliente. Nenhum valor será presumido.' };
+        } else {
+          deliveryPricing = { status: 'ready', deliveryFee: agreedFee, deliveryDiscount: 0, courierDue: null, distanceKm: null, message: 'Taxa informada manualmente conforme combinado com o cliente.' };
+        }
+        if (host) host.textContent = deliveryPricing.message;
+        updateDeliveryTotalDisplay();
+        return deliveryPricing.status === 'ready';
+      }
+
+      if (host) host.textContent = 'Calculando taxa conforme as regras da loja...';
+      try {
+        const client = typeof getSupabase === 'function' ? getSupabase() : null;
+        if (!client?.functions?.invoke) throw new Error('Serviço de cálculo de taxa indisponível.');
+        const subtotal = deliveryCart.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 0), 0);
+        const result = await client.functions.invoke('calculate-delivery-distance', {
+          body: { action: 'quote_customer_fee', address, neighborhood, subtotal }
+        });
+        if (sequence !== deliveryFeeQuoteSequence) return false;
+        if (result.error) throw result.error;
+        const data = result.data || {};
+        if (data.success !== true) throw new Error(data.message || 'Não foi possível calcular a taxa de entrega.');
+        deliveryPricing = {
+          status: 'ready',
+          deliveryFee: Number(data.delivery_fee) || 0,
+          deliveryDiscount: Number(data.delivery_discount) || 0,
+          courierDue: data.courier_due == null ? null : Number(data.courier_due) || 0,
+          distanceKm: data.distance_km == null ? null : Number(data.distance_km),
+          message: ''
+        };
+        if (host) {
+          const feeText = deliveryPricing.deliveryFee.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+          const discountText = deliveryPricing.deliveryDiscount > 0
+            ? ' · desconto na entrega: ' + deliveryPricing.deliveryDiscount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+            : '';
+          const distanceText = deliveryPricing.distanceKm == null ? '' : ' · distância viária: ' + deliveryPricing.distanceKm.toFixed(2).replace('.', ',') + ' km';
+          host.textContent = 'Taxa de entrega: ' + feeText + discountText + distanceText;
+        }
+        updateDeliveryTotalDisplay();
+        return true;
+      } catch (error) {
+        if (sequence !== deliveryFeeQuoteSequence) return false;
+        deliveryPricing = { status: 'not_configured', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, message: error.message || 'Taxa não configurada para esta localização.' };
+        if (host) host.textContent = deliveryPricing.message.includes('não configurad')
+          ? 'Taxa não configurada para esta localização. Nenhum valor foi acrescentado.'
+          : deliveryPricing.message;
+        updateDeliveryTotalDisplay();
+        return false;
+      }
+    }
+
+    function updateDeliveryTotalDisplay() {
+      const display = document.getElementById('deliveryTotalDisplay');
+      if (!display) return;
+      const totals = getDeliveryOrderTotals();
+      display.innerText = 'R$ ' + totals.total.toFixed(2).replace('.', ',');
+      calculateChange();
+    }
 
     function setDeliveryWorkspaceTab(tab) {
       const selected = tab === 'routes' ? 'routes' : 'orders';
@@ -2268,8 +2409,8 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
 
       if (deliveryCart.length === 0) {
         list.innerHTML = `<div style="color:var(--text-muted); font-size:0.8rem; text-align:center;">Nenhum item selecionado.</div>`;
-        totalDisplay.innerText = 'R$ 0,00';
-        calculateChange();
+        void refreshDeliveryFeeQuote();
+        updateDeliveryTotalDisplay();
         return;
       }
 
@@ -2289,8 +2430,8 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         `;
       });
       list.innerHTML = html;
-      totalDisplay.innerText = `R$ ${total.toFixed(2).replace('.', ',')}`;
-      calculateChange();
+      void refreshDeliveryFeeQuote();
+      updateDeliveryTotalDisplay();
     }
 
     function handlePaymentChange(val) {
@@ -2367,7 +2508,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
       const payment = document.getElementById('paymentMethodSelect').value;
       if (payment !== 'Dinheiro') return;
 
-      const total = deliveryCart.reduce((acc, i) => acc + (i.price * i.qty), 0);
+      const total = getDeliveryOrderTotals().total;
       const display = document.getElementById('calculatedChangeDisplay');
 
       if (rawCashGiven >= total && total > 0) {

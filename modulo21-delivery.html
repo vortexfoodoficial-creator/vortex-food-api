@@ -1530,6 +1530,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
                 '<div><strong>#' + escapeDeliveryHtml(stop.display_id || stop.order_id) + '</strong> · ' +
                 escapeDeliveryHtml(stop.customer_name || 'Cliente') + ' <span style="color:var(--text-muted);">· ' + stopLabel + '</span></div>' +
                 '<div style="color:var(--text-muted);margin-top:3px;">' + escapeDeliveryHtml(stop.address || 'Endereço não informado') + '</div>' +
+                (stop.status === 'delivered' ? '<div style="font-size:.72rem;color:var(--success);font-weight:700;margin-top:4px;">✓ Entregue em: ' + dispatchDate(stop.delivered_at) + '</div>' : '') +
                 paymentDetails +
                 (stop.occurrence_notes ? '<div style="color:var(--warning);margin-top:3px;">' + escapeDeliveryHtml(stop.occurrence_type || 'Ocorrência') + ': ' + escapeDeliveryHtml(stop.occurrence_notes) + '</div>' : '') +
                 '<div style="font-size:.72rem;color:var(--text-muted);margin-top:5px;">Valor da entrega repassado ao motoboy: ' +

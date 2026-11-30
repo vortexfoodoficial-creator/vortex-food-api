@@ -639,7 +639,7 @@
       updateDeliveryTotalDisplay();
     }
 
-    async function applyDeliveryCoupon() {
+    async function applyDeliveryCoupon(skipFeeRefresh = false) {
       const input = document.getElementById("deliveryCouponCode");
       const code = String(input?.value || "").trim().toUpperCase();
       const feedback = document.getElementById("deliveryCouponFeedback");
@@ -656,7 +656,7 @@
         if (feedback) feedback.textContent = "Informe o telefone do cliente para validar o cupom.";
         return;
       }
-      const feeReady = await refreshDeliveryFeeQuote(true);
+      const feeReady = skipFeeRefresh ? deliveryPricing.status === 'ready' : await refreshDeliveryFeeQuote(true);
       if (!feeReady) {
         if (feedback) feedback.textContent = "Configure ou confirme a taxa de entrega antes de aplicar o cupom.";
         return;
@@ -2738,9 +2738,12 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
 
       const couponInput = document.getElementById("deliveryCouponCode");
       const couponCode = String(couponInput?.value || "").trim().toUpperCase();
-      if (couponCode && (!appliedDeliveryCoupon || appliedDeliveryCoupon.code !== couponCode)) {
-        showNoticeModal("Cupom não validado", "Aplique e valide o cupom antes de enviar o pedido.", "⚠️");
-        return;
+      if (couponCode) {
+        await applyDeliveryCoupon(true);
+        if (!appliedDeliveryCoupon || appliedDeliveryCoupon.code !== couponCode) {
+          showNoticeModal("Cupom não validado", "Não foi possível validar o cupom para os dados atuais do pedido.", "⚠️");
+          return;
+        }
       }
       const totals = getDeliveryOrderTotals();
       const total = totals.total;

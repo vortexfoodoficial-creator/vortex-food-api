@@ -28,6 +28,7 @@ DECLARE
   v_coupon jsonb;
   v_code text := upper(btrim(COALESCE(p_coupon_code, '')));
   v_customer_hash text;
+  v_phone text;
   v_total_uses bigint;
   v_customer_uses bigint;
   v_subtotal numeric(12,2) := 0;
@@ -148,12 +149,14 @@ BEGIN
     RAISE EXCEPTION 'Seu perfil não tem permissão para aplicar descontos neste pedido.';
   END IF;
 
+  v_phone := regexp_replace(COALESCE(p_customer_phone, ''), '\D', '', 'g');
+  IF length(v_phone) IN (12, 13) AND left(v_phone, 2) = '55' THEN
+    v_phone := substr(v_phone, 3);
+  END IF;
   v_customer_hash := CASE
-    WHEN length(regexp_replace(COALESCE(p_customer_phone, ''), '\D', '', 'g')) >= 10
-    THEN encode(digest(regexp_replace(p_customer_phone, '\D', '', 'g'), 'sha256'), 'hex')
+    WHEN length(v_phone) >= 10 THEN encode(digest(v_phone, 'sha256'), 'hex')
     ELSE NULL
   END;
-
   IF COALESCE(NULLIF(v_coupon->>'maxUses', '')::integer, 0) > 0 THEN
     SELECT count(*) INTO v_total_uses
     FROM public.vortex_discount_redemptions

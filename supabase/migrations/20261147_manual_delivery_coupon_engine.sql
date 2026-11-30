@@ -53,12 +53,16 @@ BEGIN
   IF p_store_id IS NULL OR jsonb_typeof(p_items) IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'Dados do pedido inválidos.';
   END IF;
-  IF p_channel <> 'manual' THEN
-    RAISE EXCEPTION 'Este fluxo de cupom ainda não está habilitado para esse canal.';
+  IF p_channel NOT IN ('manual', 'digital') THEN
+    RAISE EXCEPTION 'Canal de pedido inválido para aplicação de cupom.';
   END IF;
-  IF NOT public.vortex_user_has_store_access(p_store_id)
-     OR NOT public.vortex_user_has_permission(p_store_id, 'delivery.manage') THEN
-    RAISE EXCEPTION 'Acesso não autorizado para aplicar cupom neste pedido.';
+  IF p_channel = 'manual' THEN
+    IF NOT public.vortex_user_has_store_access(p_store_id)
+       OR NOT public.vortex_user_has_permission(p_store_id, 'delivery.manage') THEN
+      RAISE EXCEPTION 'Acesso não autorizado para aplicar cupom neste pedido.';
+    END IF;
+  ELSIF NOT public.rpc_get_public_delivery_enabled(p_store_id) THEN
+    RAISE EXCEPTION 'O cardápio público deste estabelecimento não está habilitado.';
   END IF;
 
   FOR v_item IN SELECT value FROM jsonb_array_elements(p_items)
@@ -136,7 +140,7 @@ BEGIN
     RAISE EXCEPTION 'Este cupom não pode ser combinado com outro desconto.';
   END IF;
 
-  IF NOT public.vortex_user_has_permission(p_store_id, 'pdv.discount') THEN
+  IF p_channel = 'manual' AND NOT public.vortex_user_has_permission(p_store_id, 'pdv.discount') THEN
     RAISE EXCEPTION 'Seu perfil não tem permissão para aplicar descontos neste pedido.';
   END IF;
 
@@ -190,6 +194,9 @@ BEGIN
     WHEN 'fixed' THEN
       v_product_discount := round(least(v_subtotal, v_value), 2);
     WHEN 'free_delivery' THEN
+      IF p_channel = 'digital' AND v_delivery_fee <= 0 THEN
+        RAISE EXCEPTION 'A taxa de entrega do cardápio digital ainda não está configurada para permitir este benefício.';
+      END IF;
       v_delivery_discount := round(greatest(0, v_delivery_fee - COALESCE(p_existing_delivery_discount, 0)), 2);
     WHEN 'product_discount' THEN
       SELECT COALESCE(sum(round(

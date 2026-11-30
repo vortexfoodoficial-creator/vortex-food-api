@@ -608,37 +608,42 @@
       message: 'Informe o endereço para calcular a taxa.'
     };
     let deliveryFeeQuoteSequence = 0;
-    let pendingDeliveryOrderId = null;
-    let pendingDeliveryOrderFingerprint = null;
+    let pendingDeliveryOrder = null;
 
-    function getPendingDeliveryOrderId(fingerprint) {
+    async function getPendingDeliveryOrderIdentity(fingerprint) {
       const storeId = String(window.VORTEX_ACTIVE_STORE_ID || '');
       const storageKey = 'vortex_pending_delivery_order::' + storeId;
       try {
         const saved = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
-        if (saved && saved.fingerprint === fingerprint && typeof saved.id === 'string' && saved.id) {
-          pendingDeliveryOrderId = saved.id;
-          pendingDeliveryOrderFingerprint = fingerprint;
-          return saved.id;
+        if (saved && saved.fingerprint === fingerprint && typeof saved.id === 'string' &&
+            saved.id && saved.displayId != null && saved.date && saved.time) {
+          pendingDeliveryOrder = saved;
+          return saved;
         }
       } catch (error) {}
-      if (pendingDeliveryOrderId && pendingDeliveryOrderFingerprint === fingerprint) {
-        return pendingDeliveryOrderId;
+      if (pendingDeliveryOrder && pendingDeliveryOrder.fingerprint === fingerprint) {
+        return pendingDeliveryOrder;
       }
-      const id = 'deliv_' + (window.crypto && typeof window.crypto.randomUUID === 'function'
-        ? window.crypto.randomUUID()
-        : Date.now().toString(36) + '_' + Math.random().toString(36).slice(2) + '_' + Math.random().toString(36).slice(2));
-      pendingDeliveryOrderId = id;
-      pendingDeliveryOrderFingerprint = fingerprint;
-      try { sessionStorage.setItem(storageKey, JSON.stringify({ id, fingerprint })); } catch (error) {}
-      return id;
+      const now = new Date();
+      const identity = {
+        id: 'deliv_' + (window.crypto && typeof window.crypto.randomUUID === 'function'
+          ? window.crypto.randomUUID()
+          : Date.now().toString(36) + '_' + Math.random().toString(36).slice(2) + '_' + Math.random().toString(36).slice(2)),
+        displayId: await getNextGlobalOrderNumber(),
+        date: getLocalDateStr(now),
+        dateFormatted: now.toLocaleDateString('pt-BR'),
+        time: now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+        fingerprint
+      };
+      pendingDeliveryOrder = identity;
+      try { sessionStorage.setItem(storageKey, JSON.stringify(identity)); } catch (error) {}
+      return identity;
     }
 
     function clearPendingDeliveryOrderId() {
       const storeId = String(window.VORTEX_ACTIVE_STORE_ID || '');
       try { sessionStorage.removeItem('vortex_pending_delivery_order::' + storeId); } catch (error) {}
-      pendingDeliveryOrderId = null;
-      pendingDeliveryOrderFingerprint = null;
+      pendingDeliveryOrder = null;
     }
 
     function parseDeliveryCurrency(value) {
@@ -2907,12 +2912,12 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         observation, couponCode,
         items: deliveryCart
       });
-      const technicalId = getPendingDeliveryOrderId(orderFingerprint);
-      const now = new Date();
-      const todayDateStr = getLocalDateStr(now);
-      const dateFormatted = now.toLocaleDateString('pt-BR');
-      const timeStr = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      const displaySeqNumber = await getNextGlobalOrderNumber();
+      const pendingIdentity = await getPendingDeliveryOrderIdentity(orderFingerprint);
+      const technicalId = pendingIdentity.id;
+      const displaySeqNumber = pendingIdentity.displayId;
+      const todayDateStr = pendingIdentity.date;
+      const dateFormatted = pendingIdentity.dateFormatted;
+      const timeStr = pendingIdentity.time;
 
       const newSaleRecord = {
         store_id: window.VORTEX_ACTIVE_STORE_ID,

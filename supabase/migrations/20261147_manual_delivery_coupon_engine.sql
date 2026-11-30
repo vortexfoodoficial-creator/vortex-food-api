@@ -129,6 +129,11 @@ BEGIN
   END IF;
 
   v_min_order := COALESCE(NULLIF(v_coupon->>'minOrder', '')::numeric, 0);
+  IF v_min_order < 0
+     OR COALESCE(NULLIF(v_coupon->>'maxUses', '')::integer, 0) < 0
+     OR COALESCE(NULLIF(v_coupon->>'perCustomerLimit', '')::integer, 0) < 0 THEN
+    RAISE EXCEPTION 'As regras de limite deste cupom são inválidas.';
+  END IF;
   IF v_subtotal < v_min_order THEN
     RAISE EXCEPTION 'O pedido não atingiu o valor mínimo para este cupom.';
   END IF;
@@ -181,6 +186,9 @@ BEGIN
 
   v_discount_type := COALESCE(v_coupon->>'type', '');
   v_value := COALESCE(NULLIF(v_coupon->>'value', '')::numeric, 0);
+  IF v_discount_type IN ('percent', 'fixed', 'product_discount') AND v_value <= 0 THEN
+    RAISE EXCEPTION 'O valor deste cupom é inválido.';
+  END IF;
   v_product_id := COALESCE(v_coupon->>'productId', '');
   v_free_product_id := COALESCE(v_coupon->>'freeProductId', '');
   v_buy_qty := greatest(1, COALESCE(NULLIF(v_coupon->>'buyQty', '')::integer, 1));

@@ -3127,7 +3127,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
           saveLocalKdsOrders(pendingOrders);
         }
         loadActiveOrders();
-        showNoticeModal('Aviso de sincronização', 'O pedido #' + displaySeqNumber + ' ficou salvo neste aparelho, mas a sincronização na nuvem não foi confirmada: ' + cloudErrorMsg + ' O formulário foi preservado para permitir uma nova tentativa sem duplicar o pedido.', '⚠️');
+        showNoticeModal('Aviso de sincronização', 'Não foi possível confirmar a sincronização completa do pedido #' + displaySeqNumber + ': ' + cloudErrorMsg + ' O formulário foi preservado para permitir uma nova tentativa sem duplicar o pedido.', '⚠️');
       }
     }
 

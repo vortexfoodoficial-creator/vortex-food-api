@@ -1,0 +1,151 @@
+-- VORTEX FUSION
+-- Protege a taxa e o repasse do delivery manual com cotação emitida pela Edge Function.
+-- O cliente autenticado não pode inventar delivery_fee ou courier_due no RPC de criação.
+-- NÃO executar até receber a confirmação de que o pacote completo está pronto.
+
+BEGIN;
+
+CREATE TABLE IF NOT EXISTS public.vortex_delivery_fee_quotes (
+  id uuid PRIMARY KEY,
+  store_id uuid NOT NULL REFERENCES public.vortex_stores(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  address_hash text NOT NULL,
+  quote_status text NOT NULL DEFAULT 'pending'
+    CHECK (quote_status IN ('pending', 'ready', 'not_configured')),
+  delivery_fee numeric(12,2) NOT NULL DEFAULT 0 CHECK (delivery_fee >= 0),
+  delivery_discount numeric(12,2) NOT NULL DEFAULT 0 CHECK (delivery_discount >= 0),
+  courier_due numeric(12,2) CHECK (courier_due IS NULL OR courier_due >= 0),
+  distance_km numeric(10,2) CHECK (distance_km IS NULL OR distance_km >= 0),
+  expires_at timestamptz NOT NULL,
+  consumed_at timestamptz,
+  order_id text,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_vortex_delivery_fee_quotes_expiration
+  ON public.vortex_delivery_fee_quotes (store_id, expires_at);
+
+CREATE INDEX IF NOT EXISTS idx_vortex_delivery_fee_quotes_order
+  ON public.vortex_delivery_fee_quotes (store_id, order_id)
+  WHERE order_id IS NOT NULL;
+
+ALTER TABLE public.vortex_delivery_fee_quotes ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.vortex_delivery_fee_quotes FROM PUBLIC, anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.vortex_delivery_fee_quotes TO service_role;
+
+-- A cotação é vinculada à loja, ao usuário, ao endereço e aos valores calculados
+-- no servidor. O consumo ocorre na mesma transação da venda e do pedido KDS.
+CREATE OR REPLACE FUNCTION public.rpc_create_manual_delivery_order_with_quote(
+  p_store_id uuid,
+  p_sale jsonb,
+  p_order jsonb,
+  p_coupon_code text,
+  p_quote_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, extensions, auth
+AS $function$
+DECLARE
+  v_quote public.vortex_delivery_fee_quotes%ROWTYPE;
+  v_order_id text;
+  v_address text;
+  v_sale_fee numeric(12,2);
+  v_order_fee numeric(12,2);
+  v_base_discount numeric(12,2);
+  v_sale_courier_due numeric(12,2);
+  v_order_courier_due numeric(12,2);
+BEGIN
+  IF auth.uid() IS NULL
+     OR NOT public.vortex_user_has_store_access(p_store_id)
+     OR NOT public.vortex_user_has_permission(p_store_id, 'delivery.manage') THEN
+    RAISE EXCEPTION 'Acesso não autorizado para registrar delivery.';
+  END IF;
+
+  IF p_quote_id IS NULL THEN
+    RAISE EXCEPTION 'A cotação da taxa de entrega não foi validada. Atualize o endereço e tente novamente.';
+  END IF;
+
+  SELECT * INTO v_quote
+  FROM public.vortex_delivery_fee_quotes
+  WHERE id = p_quote_id
+    AND store_id = p_store_id
+    AND user_id = auth.uid()
+  FOR UPDATE;
+
+  IF NOT FOUND
+     OR v_quote.quote_status NOT IN ('ready', 'not_configured')
+     OR v_quote.expires_at <= now()
+     OR v_quote.consumed_at IS NOT NULL THEN
+    RAISE EXCEPTION 'A cotação da entrega expirou, já foi utilizada ou não é válida. Calcule novamente.';
+  END IF;
+
+  v_order_id := NULLIF(btrim(COALESCE(p_sale->>'id', p_order->>'id')), '');
+  IF v_order_id IS NULL
+     OR v_order_id IS DISTINCT FROM NULLIF(btrim(p_order->>'id'), '') THEN
+    RAISE EXCEPTION 'Os identificadores da venda e do pedido precisam ser iguais.';
+  END IF;
+
+  v_address := btrim(COALESCE(p_order->>'address', ''));
+  IF v_address = ''
+     OR encode(digest(v_address, 'sha256'), 'hex') IS DISTINCT FROM v_quote.address_hash THEN
+    RAISE EXCEPTION 'O endereço mudou depois do cálculo da taxa. Atualize a cotação antes de registrar.';
+  END IF;
+
+  v_sale_fee := COALESCE(
+    NULLIF(p_sale->>'delivery_fee', '')::numeric,
+    NULLIF(p_sale->>'deliveryFee', '')::numeric,
+    0
+  );
+  v_order_fee := COALESCE(
+    NULLIF(p_order->>'delivery_fee', '')::numeric,
+    NULLIF(p_order->>'deliveryFee', '')::numeric,
+    0
+  );
+  v_base_discount := COALESCE(
+    NULLIF(p_sale->>'base_delivery_discount', '')::numeric,
+    NULLIF(p_sale->>'baseDeliveryDiscount', '')::numeric,
+    0
+  );
+  v_sale_courier_due := NULLIF(
+    COALESCE(p_sale->>'courier_due', p_sale->>'courierDue'), ''
+  )::numeric;
+  v_order_courier_due := NULLIF(
+    COALESCE(p_order->>'courier_due', p_order->>'courierDue'), ''
+  )::numeric;
+
+  IF round(v_sale_fee, 2) IS DISTINCT FROM round(v_quote.delivery_fee, 2)
+     OR round(v_order_fee, 2) IS DISTINCT FROM round(v_quote.delivery_fee, 2)
+     OR round(v_base_discount, 2) IS DISTINCT FROM round(v_quote.delivery_discount, 2)
+     OR v_sale_courier_due IS DISTINCT FROM v_quote.courier_due
+     OR v_order_courier_due IS DISTINCT FROM v_quote.courier_due THEN
+    RAISE EXCEPTION 'Os valores da taxa ou do repasse foram alterados depois da cotação. Calcule novamente.';
+  END IF;
+
+  UPDATE public.vortex_delivery_fee_quotes
+  SET consumed_at = now(), order_id = v_order_id
+  WHERE id = p_quote_id
+    AND store_id = p_store_id
+    AND user_id = auth.uid()
+    AND consumed_at IS NULL;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Esta cotação já foi utilizada em outro pedido.';
+  END IF;
+
+  RETURN public.rpc_create_manual_delivery_order(
+    p_store_id, p_sale, p_order, p_coupon_code
+  );
+END;
+$function$;
+
+-- Impede contornar a validação chamando diretamente a RPC antiga.
+REVOKE ALL ON FUNCTION public.rpc_create_manual_delivery_order(uuid, jsonb, jsonb, text)
+  FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.rpc_create_manual_delivery_order_with_quote(uuid, jsonb, jsonb, text, uuid)
+  FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.rpc_create_manual_delivery_order_with_quote(uuid, jsonb, jsonb, text, uuid)
+  TO authenticated;
+
+COMMIT;

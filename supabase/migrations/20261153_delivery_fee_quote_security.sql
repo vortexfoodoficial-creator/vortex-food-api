@@ -56,6 +56,8 @@ DECLARE
   v_has_order boolean := false;
   v_order_id text;
   v_address text;
+  v_subtotal numeric(12,2);
+  v_consumed_quote_id uuid;
   v_sale_subtotal numeric(12,2);
   v_order_subtotal numeric(12,2);
   v_sale_fee numeric(12,2);
@@ -123,6 +125,25 @@ BEGIN
        OR v_existing_order.items IS DISTINCT FROM COALESCE(p_order->'items', '[]'::jsonb)
        OR v_existing_order.observation IS DISTINCT FROM left(COALESCE(p_order->>'observation', ''), 2000) THEN
       RAISE EXCEPTION 'Este identificador já pertence a outro pedido. O registro existente foi preservado.';
+    END IF;
+
+    IF p_quote_id IS NOT NULL THEN
+      v_address := regexp_replace(btrim(COALESCE(p_order->>'address', '')), '[[:space:]]+', ' ', 'g');
+      v_subtotal := COALESCE(NULLIF(p_order->>'subtotal', '')::numeric, 0);
+      UPDATE public.vortex_delivery_fee_quotes
+      SET consumed_at = now(), order_id = v_order_id
+      WHERE id = p_quote_id
+        AND store_id = p_store_id
+        AND user_id = auth.uid()
+        AND quote_status IN ('ready', 'not_configured')
+        AND expires_at > now()
+        AND consumed_at IS NULL
+        AND address_hash = encode(digest(v_address, 'sha256'), 'hex')
+        AND round(subtotal, 2) = round(v_subtotal, 2)
+      RETURNING id INTO v_consumed_quote_id;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'A cotação da entrega não é válida para este endereço ou já foi utilizada. Calcule novamente.';
+      END IF;
     END IF;
 
     RETURN jsonb_build_object(

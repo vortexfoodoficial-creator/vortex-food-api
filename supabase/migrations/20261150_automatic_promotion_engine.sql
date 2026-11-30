@@ -333,6 +333,7 @@ DECLARE
   v_order_id text;
   v_phone text;
   v_subtotal numeric(12,2);
+  v_items_subtotal numeric(12,2);
   v_delivery_fee numeric(12,2);
   v_existing_delivery_discount numeric(12,2);
   v_product_discount numeric(12,2) := 0;
@@ -365,8 +366,25 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtext(p_store_id::text), hashtext(v_order_id));
 
   v_items := COALESCE(v_sale->'items', '[]'::jsonb);
+  IF jsonb_typeof(v_items) IS DISTINCT FROM 'array' OR jsonb_array_length(v_items) = 0 THEN
+    RAISE EXCEPTION 'O pedido precisa conter ao menos um item válido.';
+  END IF;
   IF v_items IS DISTINCT FROM COALESCE(v_order->'items', '[]'::jsonb) THEN
     RAISE EXCEPTION 'Os itens da venda e do pedido não correspondem.';
+  END IF;
+
+  -- O subtotal recebido do navegador nunca é aceito sem conferência com os itens.
+  SELECT round(COALESCE(sum(
+    COALESCE(NULLIF(i.value->>'price', '')::numeric, 0)
+    * COALESCE(NULLIF(i.value->>'qty', '')::integer,
+               NULLIF(i.value->>'quantity', '')::integer, 0)
+  ), 0), 2)
+  INTO v_items_subtotal
+  FROM jsonb_array_elements(v_items) AS i(value);
+
+  v_subtotal := round(COALESCE(NULLIF(v_sale->>'subtotal', '')::numeric, 0), 2);
+  IF v_subtotal <> v_items_subtotal THEN
+    RAISE EXCEPTION 'O subtotal informado não corresponde à soma dos itens do pedido.';
   END IF;
 
   v_phone := regexp_replace(

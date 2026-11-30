@@ -191,7 +191,7 @@ BEGIN
 
   v_discount_type := COALESCE(v_coupon->>'type', '');
   v_value := COALESCE(NULLIF(v_coupon->>'value', '')::numeric, 0);
-  IF v_discount_type IN ('percent', 'fixed', 'product_discount') AND v_value <= 0 THEN
+  IF v_discount_type IN ('percent', 'fixed', 'product_discount', 'delivery_percent', 'delivery_fixed') AND v_value <= 0 THEN
     RAISE EXCEPTION 'O valor deste cupom é inválido.';
   END IF;
   v_product_id := COALESCE(v_coupon->>'productId', '');
@@ -205,6 +205,21 @@ BEGIN
       v_product_discount := round(least(v_subtotal, v_subtotal * least(v_value, 100) / 100), 2);
     WHEN 'fixed' THEN
       v_product_discount := round(least(v_subtotal, v_value), 2);
+    WHEN 'delivery_percent' THEN
+      IF p_channel = 'digital' OR v_delivery_fee <= COALESCE(p_existing_delivery_discount, 0) THEN
+        RAISE EXCEPTION 'Este desconto na entrega só pode ser usado quando existe taxa de delivery calculada.';
+      END IF;
+      v_delivery_discount := round(
+        (v_delivery_fee - COALESCE(p_existing_delivery_discount, 0))
+        * least(v_value, 100) / 100, 2
+      );
+    WHEN 'delivery_fixed' THEN
+      IF p_channel = 'digital' OR v_delivery_fee <= COALESCE(p_existing_delivery_discount, 0) THEN
+        RAISE EXCEPTION 'Este desconto na entrega só pode ser usado quando existe taxa de delivery calculada.';
+      END IF;
+      v_delivery_discount := round(least(
+        v_delivery_fee - COALESCE(p_existing_delivery_discount, 0), v_value
+      ), 2);
     WHEN 'free_delivery' THEN
       IF p_channel = 'digital' AND v_delivery_fee <= 0 THEN
         RAISE EXCEPTION 'A taxa de entrega do cardápio digital ainda não está configurada para permitir este benefício.';

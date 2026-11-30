@@ -610,7 +610,14 @@ Deno.serve(async (req: Request) => {
     }
     const settings = settingsDoc?.data && typeof settingsDoc.data === "object"
       ? settingsDoc.data as Record<string, unknown> : {};
-    const originRaw = cleanAddress(settings.storeAddress || settings.address || settings.endereco);
+    const originRaw = cleanAddress(settings.storeAddress || settings.address || settings.endereco || [
+      settings.street,
+      settings.streetNumber ? "Nº " + settings.streetNumber : "",
+      settings.neighborhood,
+      settings.city,
+      settings.uf,
+      settings.cep,
+    ].filter(Boolean).join(", "));
     // A localização do cliente é independente da origem. Modos fixo/bairro não
     // precisam geocodificar o endereço da loja para confirmar um ponto de entrega.
     if (!originRaw && body.action !== "resolve_route_locations" &&

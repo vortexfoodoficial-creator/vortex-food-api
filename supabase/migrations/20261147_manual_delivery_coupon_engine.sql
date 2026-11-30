@@ -224,11 +224,9 @@ BEGIN
         RAISE EXCEPTION 'Adicione o produto participante ao pedido para usar este cupom.';
       END IF;
     WHEN 'free_product' THEN
-      SELECT COALESCE(sum(round(
-        COALESCE(NULLIF(i.value->>'price', '')::numeric, 0)
-        * COALESCE(NULLIF(i.value->>'qty', '')::integer,
-                   NULLIF(i.value->>'quantity', '')::integer, 0)
-      )), 0)
+      -- Um resgate deste tipo concede uma unidade grátis, não todas as
+      -- unidades do mesmo produto que o cliente colocar no carrinho.
+      SELECT COALESCE(min(COALESCE(NULLIF(i.value->>'price', '')::numeric, 0)), 0)
       INTO v_product_discount
       FROM jsonb_array_elements(p_items) AS i(value)
       WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_free_product_id;
@@ -253,15 +251,24 @@ BEGIN
         RAISE EXCEPTION 'A quantidade de produtos no carrinho não atende à regra compre X e leve Y.';
       END IF;
 
+      -- Limita o benefício à quantidade elegível mesmo quando o mesmo
+      -- produto aparece dividido em várias linhas do carrinho.
       SELECT round(COALESCE(sum(
-        COALESCE(NULLIF(i.value->>'price', '')::numeric, 0)
-        * least(COALESCE(NULLIF(i.value->>'qty', '')::integer,
-                         NULLIF(i.value->>'quantity', '')::integer, 0), v_get_qty)
+        eligible.price * greatest(0, least(eligible.qty, v_get_qty - eligible.qty_before))
         * v_get_discount / 100
       ), 0), 2)
       INTO v_product_discount
-      FROM jsonb_array_elements(p_items) AS i(value)
-      WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_free_product_id;
+      FROM (
+        SELECT
+          COALESCE(NULLIF(i.value->>'price', '')::numeric, 0) AS price,
+          COALESCE(NULLIF(i.value->>'qty', '')::integer,
+                   NULLIF(i.value->>'quantity', '')::integer, 0) AS qty,
+          COALESCE(sum(COALESCE(NULLIF(i.value->>'qty', '')::integer,
+                                NULLIF(i.value->>'quantity', '')::integer, 0))
+            OVER (ORDER BY i.ordinality ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS qty_before
+        FROM jsonb_array_elements(p_items) WITH ORDINALITY AS i(value, ordinality)
+        WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_free_product_id
+      ) AS eligible;
     ELSE
       RAISE EXCEPTION 'Tipo de cupom ainda não suportado no pedido manual.';
   END CASE;

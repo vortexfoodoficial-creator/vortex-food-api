@@ -358,8 +358,8 @@ BEGIN
   );
   v_subtotal := COALESCE(NULLIF(v_sale->>'subtotal', '')::numeric, 0);
   v_delivery_fee := COALESCE(NULLIF(v_sale->>'delivery_fee', '')::numeric, NULLIF(v_sale->>'deliveryFee', '')::numeric, 0);
-  v_existing_product_discount := COALESCE(NULLIF(v_sale->>'discount', '')::numeric, 0);
-  v_existing_delivery_discount := COALESCE(NULLIF(v_sale->>'delivery_discount', '')::numeric, NULLIF(v_sale->>'deliveryDiscount', '')::numeric, 0);
+  v_existing_product_discount := 0;
+  v_existing_delivery_discount := COALESCE(NULLIF(v_sale->>'base_delivery_discount', '')::numeric, NULLIF(v_sale->>'baseDeliveryDiscount', '')::numeric, 0);
 
   v_quote := public.vortex_calculate_delivery_coupon(
     p_store_id, p_coupon_code, v_phone, v_items, v_delivery_fee,

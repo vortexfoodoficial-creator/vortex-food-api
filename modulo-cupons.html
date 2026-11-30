@@ -686,7 +686,11 @@
       try {
         const cloud = typeof dbFetchStoreDocument === 'function' ? await dbFetchStoreDocument('promotions') : null;
         automaticPromotions = Array.isArray(cloud) ? cloud : JSON.parse(localStorage.getItem('vortex_automatic_promotions') || '[]');
-      } catch (error) { automaticPromotions = []; }
+      } catch (error) {
+        // Uma falha temporária de leitura na nuvem não pode apagar as regras locais.
+        try { automaticPromotions = JSON.parse(localStorage.getItem('vortex_automatic_promotions') || '[]'); }
+        catch (localError) { automaticPromotions = []; }
+      }
       localStorage.setItem('vortex_automatic_promotions', JSON.stringify(automaticPromotions));
       renderPromotions();
     }

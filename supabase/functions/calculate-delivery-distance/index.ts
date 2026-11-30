@@ -691,10 +691,22 @@ Deno.serve(async (req: Request) => {
         deliveryFee = neighborhoodEntry(settings.bairrosData, "fee");
       } else if (deliveryType === "fixa") {
         deliveryFee = parseMoney(settings.fixedDeliveryPrice);
+      } else if (deliveryType === "combinar") {
+        deliveryFee = parseMoney(body.manual_delivery_fee);
+        if (deliveryFee == null) {
+          return respond(422, {
+            success: false,
+            code: "delivery_fee_not_configured",
+            message: "Informe o valor acertado com o cliente para a taxa de entrega.",
+            distance_km: distanceKm,
+          });
+        }
       } else {
-        return respond(422, { error: "A taxa está definida como 'a combinar'. Informe o valor combinado manualmente antes de registrar o pedido." });
+        return respond(422, { error: "Tipo de taxa de entrega não reconhecido. Confira as Configurações." });
       }
-      if (deliveryFee == null) deliveryFee = parseMoney(settings.defaultDeliveryFee);
+      if (deliveryType !== "combinar" && deliveryFee == null) {
+        deliveryFee = parseMoney(settings.defaultDeliveryFee);
+      }
       if (deliveryFee == null) {
         return respond(422, {
           success: false,

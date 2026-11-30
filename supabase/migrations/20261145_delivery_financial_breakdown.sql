@@ -185,17 +185,16 @@ BEGIN
 END;
 $function$;
 
-CREATE OR REPLACE FUNCTION public.rpc_create_kds_order(
-  p_store_id uuid,
-  p_order jsonb
-)
+CREATE OR REPLACE FUNCTION public.rpc_create_kds_order(p_store_id uuid,p_order jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, auth
+SET search_path = pg_catalog,public,auth
 AS $function$
 DECLARE
   v_order_id text;
+  v_display_id text;
+  v_code text;
   v_origin text;
   v_total numeric;
   v_subtotal numeric;
@@ -208,6 +207,16 @@ DECLARE
   v_items jsonb;
   v_items_total numeric := 0;
   v_status text;
+  v_client text;
+  v_address text;
+  v_payment text;
+  v_cashgiven numeric;
+  v_change numeric;
+  v_time text;
+  v_date date;
+  v_observation text;
+  v_existing public.vortex_kds_orders%ROWTYPE;
+  v_inserted integer;
 BEGIN
   IF auth.uid() IS NULL OR NOT public.vortex_user_has_store_access(p_store_id) THEN
     RAISE EXCEPTION 'Acesso não autorizado.';
@@ -217,6 +226,8 @@ BEGIN
   END IF;
 
   v_order_id := NULLIF(BTRIM(p_order->>'id'),'');
+  v_display_id := NULLIF(BTRIM(COALESCE(p_order->>'displayId',p_order->>'displayid')),'');
+  v_code := NULLIF(BTRIM(COALESCE(p_order->>'code',p_order->>'displayId',p_order->>'displayid')),'');
   v_origin := COALESCE(NULLIF(BTRIM(p_order->>'origin'),''),'Balcão');
   v_total := COALESCE(NULLIF(p_order->>'total','')::numeric,0);
   v_subtotal := COALESCE(NULLIF(p_order->>'subtotal','')::numeric,0);
@@ -228,6 +239,14 @@ BEGIN
   v_coupon_type := NULLIF(BTRIM(p_order->>'coupon_type'),'');
   v_items := COALESCE(p_order->'items','[]'::jsonb);
   v_status := COALESCE(NULLIF(p_order->>'status',''),'new');
+  v_client := left(COALESCE(NULLIF(p_order->>'client',''),'Cliente'),180);
+  v_address := left(COALESCE(p_order->>'address',''),500);
+  v_payment := left(COALESCE(p_order->>'payment',p_order->>'payMethod','Dinheiro'),80);
+  v_cashgiven := COALESCE(NULLIF(p_order->>'cashgiven','')::numeric,0);
+  v_change := COALESCE(NULLIF(p_order->>'change','')::numeric,0);
+  v_time := left(COALESCE(p_order->>'time',''),20);
+  v_date := COALESCE(NULLIF(p_order->>'date','')::date,current_date);
+  v_observation := left(COALESCE(p_order->>'observation',''),2000);
 
   IF v_order_id IS NULL OR length(v_order_id)>120 OR v_total<0
      OR v_subtotal<0 OR v_discount<0 OR v_delivery_fee<0
@@ -238,6 +257,9 @@ BEGIN
   END IF;
   IF jsonb_typeof(v_items) IS DISTINCT FROM 'array' THEN
     RAISE EXCEPTION 'Os itens do pedido precisam estar em uma lista válida.';
+  END IF;
+  IF v_status NOT IN ('new','received') THEN
+    RAISE EXCEPTION 'Status inicial de pedido inválido.';
   END IF;
 
   SELECT COALESCE(SUM(
@@ -257,9 +279,6 @@ BEGIN
      OR round(v_subtotal-v_discount+v_delivery_fee-v_delivery_discount,2)<>round(v_total,2) THEN
     RAISE EXCEPTION 'O total do pedido não corresponde aos itens, descontos e taxa de entrega.';
   END IF;
-  IF v_status NOT IN ('new','received') THEN
-    RAISE EXCEPTION 'Status inicial de pedido inválido.';
-  END IF;
 
   IF v_origin ILIKE '%delivery%' THEN
     IF NOT public.vortex_user_has_permission(p_store_id,'delivery.manage') THEN
@@ -267,9 +286,9 @@ BEGIN
     END IF;
   ELSIF v_origin ILIKE '%mesa%' THEN
     IF NOT (
-         public.vortex_user_has_permission(p_store_id,'tables.open')
-         OR public.vortex_user_has_permission(p_store_id,'tables.close')
-       ) THEN
+      public.vortex_user_has_permission(p_store_id,'tables.open')
+      OR public.vortex_user_has_permission(p_store_id,'tables.close')
+    ) THEN
       RAISE EXCEPTION 'Seu perfil não pode registrar este pedido de mesa.';
     END IF;
   ELSE
@@ -278,31 +297,68 @@ BEGIN
     END IF;
   END IF;
 
-  INSERT INTO public.vortex_kds_orders (
+  INSERT INTO public.vortex_kds_orders(
     store_id,id,origin,client,address,payment,cashgiven,change,
-    time,date,items,total,observation,status,code,updated_at,
+    time,date,items,total,observation,status,code,"displayId",updated_at,
     subtotal,discount,delivery_fee,delivery_discount,courier_due,coupon_code,coupon_type
   ) VALUES (
-    p_store_id,
-    v_order_id,
-    left(v_origin,80),
-    left(COALESCE(NULLIF(p_order->>'client',''),'Cliente'),180),
-    left(COALESCE(p_order->>'address',''),500),
-    left(COALESCE(p_order->>'payment',p_order->>'payMethod','Dinheiro'),80),
-    COALESCE(NULLIF(p_order->>'cashgiven','')::numeric,0),
-    COALESCE(NULLIF(p_order->>'change','')::numeric,0),
-    left(COALESCE(p_order->>'time',''),20),
-    COALESCE(NULLIF(p_order->>'date','')::date,current_date),
-    v_items,
-    v_total,
-    left(COALESCE(p_order->>'observation',''),2000),
-    v_status,
-    '',
-    now(),
+    p_store_id,v_order_id,left(v_origin,80),v_client,v_address,v_payment,
+    v_cashgiven,v_change,v_time,v_date,v_items,v_total,v_observation,
+    v_status,COALESCE(v_code,''),v_display_id,now(),
     v_subtotal,v_discount,v_delivery_fee,v_delivery_discount,v_courier_due,v_coupon_code,v_coupon_type
-  );
+  )
+  ON CONFLICT (store_id,id) DO NOTHING;
 
-  RETURN jsonb_build_object('success',true,'order_id',v_order_id);
+  GET DIAGNOSTICS v_inserted = ROW_COUNT;
+  IF v_inserted=0 THEN
+    SELECT * INTO v_existing
+    FROM public.vortex_kds_orders
+    WHERE store_id=p_store_id AND id=v_order_id;
+
+    IF NOT FOUND
+       OR v_existing.origin IS DISTINCT FROM left(v_origin,80)
+       OR v_existing.client IS DISTINCT FROM v_client
+       OR v_existing.address IS DISTINCT FROM v_address
+       OR v_existing.payment IS DISTINCT FROM v_payment
+       OR v_existing.cashgiven IS DISTINCT FROM v_cashgiven
+       OR v_existing.change IS DISTINCT FROM v_change
+       OR v_existing.time IS DISTINCT FROM v_time
+       OR v_existing.date IS DISTINCT FROM v_date
+       OR v_existing.items IS DISTINCT FROM v_items
+       OR v_existing.total IS DISTINCT FROM v_total
+       OR v_existing.subtotal IS DISTINCT FROM v_subtotal
+       OR v_existing.discount IS DISTINCT FROM v_discount
+       OR v_existing.delivery_fee IS DISTINCT FROM v_delivery_fee
+       OR v_existing.delivery_discount IS DISTINCT FROM v_delivery_discount
+       OR v_existing.courier_due IS DISTINCT FROM v_courier_due
+       OR v_existing.coupon_code IS DISTINCT FROM v_coupon_code
+       OR v_existing.coupon_type IS DISTINCT FROM v_coupon_type
+       OR v_existing.observation IS DISTINCT FROM v_observation THEN
+      RAISE EXCEPTION 'Este identificador já pertence a outro pedido. O registro existente foi preservado.';
+    END IF;
+
+    IF (v_existing."displayId" IS NULL OR BTRIM(v_existing."displayId")='')
+       AND v_display_id IS NOT NULL THEN
+      UPDATE public.vortex_kds_orders
+      SET "displayId"=v_display_id
+      WHERE store_id=p_store_id AND id=v_order_id;
+    END IF;
+    IF (v_existing.code IS NULL OR BTRIM(v_existing.code)='')
+       AND v_code IS NOT NULL THEN
+      UPDATE public.vortex_kds_orders
+      SET code=v_code
+      WHERE store_id=p_store_id AND id=v_order_id;
+    END IF;
+
+    RETURN jsonb_build_object(
+      'success',true,
+      'order_id',v_order_id,
+      'display_id',COALESCE(NULLIF(v_existing."displayId",''),v_display_id),
+      'idempotent',true
+    );
+  END IF;
+
+  RETURN jsonb_build_object('success',true,'order_id',v_order_id,'display_id',v_display_id,'idempotent',false);
 END;
 $function$;
 

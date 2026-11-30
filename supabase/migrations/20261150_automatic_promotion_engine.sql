@@ -443,6 +443,7 @@ BEGIN
       'total', v_total, 'courier_due', COALESCE(v_sale->'courier_due', v_sale->'courierDue')
     ),
     'coupon_code', v_coupon_code,
+    'coupon_type', v_coupon_type,
     'promotion_id', v_promotion_id,
     'promotion_name', v_promotion_name
   );

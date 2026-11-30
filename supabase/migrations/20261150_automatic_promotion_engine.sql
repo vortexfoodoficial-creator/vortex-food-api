@@ -257,7 +257,7 @@ BEGIN
     );
   END IF;
 
-  IF p_channel = 'manual' AND v_best_product_discount > 0
+  IF p_channel = 'manual' AND v_best_saving > 0
      AND NOT public.vortex_user_has_permission(p_store_id, 'pdv.discount') THEN
     RAISE EXCEPTION 'Seu perfil não tem permissão para aplicar o desconto desta promoção.';
   END IF;

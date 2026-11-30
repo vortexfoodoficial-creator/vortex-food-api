@@ -125,7 +125,7 @@ BEGIN
      ) AS channel(value)),
     true
   ) THEN
-    RAISE EXCEPTION 'Este cupom não é válido para pedidos manuais.';
+    RAISE EXCEPTION 'Este cupom não é válido para pedidos %.', CASE WHEN p_channel = 'digital' THEN 'digitais' ELSE 'manuais' END;
   END IF;
 
   v_min_order := COALESCE(NULLIF(v_coupon->>'minOrder', '')::numeric, 0);
@@ -270,7 +270,7 @@ BEGIN
         WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_free_product_id
       ) AS eligible;
     ELSE
-      RAISE EXCEPTION 'Tipo de cupom ainda não suportado no pedido manual.';
+      RAISE EXCEPTION 'Tipo de cupom ainda não suportado para pedidos %.', CASE WHEN p_channel = 'digital' THEN 'digitais' ELSE 'manuais' END;
   END CASE;
 
   v_product_discount := least(v_subtotal, greatest(0, round(COALESCE(p_existing_product_discount, 0) + v_product_discount, 2)));

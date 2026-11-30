@@ -489,9 +489,14 @@ DECLARE
   v_promotion_name text;
   v_hash text;
 BEGIN
+  -- O checkout legado valida o dinheiro antes de conhecer o desconto. Para
+  -- pagamentos em espécie, cria-se provisoriamente como Pix e o valor real é
+  -- validado e gravado abaixo, depois do cálculo do benefício na mesma transação.
   v_base_result := public.rpc_create_public_delivery_order(
-    p_store_id, p_client_name, p_client_phone, p_address, p_payment,
-    p_cash_given, p_observation, p_items, p_request_id
+    p_store_id, p_client_name, p_client_phone, p_address,
+    CASE WHEN p_payment = 'Dinheiro' THEN 'Pix' ELSE p_payment END,
+    CASE WHEN p_payment = 'Dinheiro' THEN 0 ELSE p_cash_given END,
+    p_observation, p_items, p_request_id
   );
 
   v_order_id := NULLIF(v_base_result->>'order_id', '');
@@ -567,6 +572,19 @@ BEGIN
       v_discount := COALESCE((v_promo->>'product_discount')::numeric, 0);
       v_hash := NULLIF(v_promo->>'customer_key_hash', '');
     ELSE
+      IF p_payment = 'Dinheiro' THEN
+        IF COALESCE(p_cash_given, 0) < COALESCE(v_sale.total, 0) THEN
+          RAISE EXCEPTION 'O valor informado para pagamento em dinheiro é insuficiente.';
+        END IF;
+        UPDATE public.vortex_sales_history
+        SET paymethod = p_payment, pay_method = p_payment, updated_at = now()
+        WHERE store_id = p_store_id AND id = v_order_id;
+        UPDATE public.vortex_kds_orders
+        SET payment = p_payment, cashgiven = COALESCE(p_cash_given, 0),
+            change = greatest(0, COALESCE(p_cash_given, 0) - COALESCE(v_order.total, 0)),
+            updated_at = now()
+        WHERE store_id = p_store_id AND id = v_order_id;
+      END IF;
       RETURN v_base_result;
     END IF;
   END IF;
@@ -579,6 +597,7 @@ BEGIN
 
   UPDATE public.vortex_sales_history
   SET subtotal = v_subtotal, discount = v_discount, total = v_total,
+      paymethod = p_payment, pay_method = p_payment,
       delivery_fee = 0, delivery_discount = 0,
       coupon_code = CASE WHEN v_discount_kind = 'coupon' THEN v_code ELSE NULL END,
       coupon_type = v_coupon_type,
@@ -592,8 +611,10 @@ BEGIN
       coupon_code = CASE WHEN v_discount_kind = 'coupon' THEN v_code ELSE NULL END,
       coupon_type = v_coupon_type,
       promotion_id = v_promotion_id, promotion_name = v_promotion_name,
-      change = CASE WHEN payment = 'Dinheiro'
-        THEN greatest(0, COALESCE(cashgiven, 0) - v_total)
+      payment = p_payment,
+      cashgiven = CASE WHEN p_payment = 'Dinheiro' THEN COALESCE(p_cash_given, 0) ELSE cashgiven END,
+      change = CASE WHEN p_payment = 'Dinheiro'
+        THEN greatest(0, COALESCE(p_cash_given, 0) - v_total)
         ELSE change END,
       updated_at = now()
   WHERE store_id = p_store_id AND id = v_order_id;

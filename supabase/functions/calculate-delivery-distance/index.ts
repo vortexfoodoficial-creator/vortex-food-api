@@ -622,8 +622,7 @@ Deno.serve(async (req: Request) => {
     const courierMode = String(settings.courierPaymentMode || "fixed");
     const needsDistance = deliveryType === "km" || courierMode === "per_km";
     // A origem só é obrigatória para cálculos que realmente dependem da distância.
-    if (!originRaw && body.action !== "resolve_route_locations" &&
-        !(body.action === "quote_customer_fee" && !needsDistance)) {
+    if (!originRaw && body.action !== "resolve_route_locations" && body.action !== "quote_customer_fee") {
       return respond(422, { error: "Cadastre o endereço completo do estabelecimento nas Configurações do Sistema." });
     }
 
@@ -671,6 +670,17 @@ Deno.serve(async (req: Request) => {
       let distanceKm: number | null = null;
       let destinationLocation: GeocodeLocation | null = null;
       if (needsDistance) {
+        if (!originRaw) {
+          const courierDue = courierDueForDistance(null);
+          const code = courierMode === "per_km" ? "courier_distance_unavailable" : "delivery_fee_not_configured";
+          return respond(200, {
+            success: false, code,
+            message: courierMode === "per_km"
+              ? "Cadastre o endereço completo do estabelecimento para calcular a remuneração por KM."
+              : "Cadastre o endereço completo do estabelecimento para calcular a taxa por KM.",
+            courier_due: courierDue, distance_km: null,
+          });
+        }
         if (!orsApiKey) {
           const courierDue = courierDueForDistance(null);
           const code = courierMode === "per_km" ? "courier_distance_unavailable" : "delivery_fee_not_configured";

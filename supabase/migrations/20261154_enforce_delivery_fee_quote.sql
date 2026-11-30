@@ -21,6 +21,13 @@ BEGIN
   v_row := to_jsonb(NEW);
   v_origin := COALESCE(v_row->>'channel', v_row->>'origin', '');
 
+  -- A RPC pública de checkout define esta marca local somente enquanto chama
+  -- a função-base validada; ela precisa existir porque a venda é inserida
+  -- antes do pedido KDS que contém public_request_id.
+  IF current_setting('vortex.public_delivery_checkout_validated', true) = '1' THEN
+    v_is_public_delivery := true;
+  END IF;
+
   -- Só intercepta os canais Delivery*. Origem de parceiros como iFood/99/Keeta
   -- continua seguindo o fluxo de integração próprio.
   IF lower(btrim(v_origin)) LIKE 'delivery%'

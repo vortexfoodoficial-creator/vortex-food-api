@@ -134,11 +134,51 @@ BEGIN
     RAISE EXCEPTION 'Esta cotação já foi utilizada em outro pedido.';
   END IF;
 
+  -- Autoriza as duas gravações internas somente durante esta transação validada.
+  PERFORM set_config('vortex.delivery_fee_quote_validated', '1', true);
+
   RETURN public.rpc_create_manual_delivery_order(
     p_store_id, p_sale, p_order, p_coupon_code
   );
 END;
 $function$;
+
+-- Impede que as RPCs genéricas de venda/KDS sejam usadas para criar delivery
+-- manual sem passar pela cotação emitida pela Edge Function.
+CREATE OR REPLACE FUNCTION public.vortex_require_secure_manual_delivery_quote()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+  v_origin text := COALESCE(to_jsonb(NEW)->>'channel', to_jsonb(NEW)->>'origin', '');
+BEGIN
+  IF v_origin ILIKE '%delivery%'
+     AND v_origin NOT ILIKE '%online%'
+     AND current_setting('vortex.delivery_fee_quote_validated', true) IS DISTINCT FROM '1' THEN
+    RAISE EXCEPTION 'Pedidos de delivery manual precisam passar pela validação segura da taxa.';
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS vortex_sales_require_delivery_quote
+  ON public.vortex_sales_history;
+CREATE TRIGGER vortex_sales_require_delivery_quote
+BEFORE INSERT ON public.vortex_sales_history
+FOR EACH ROW
+EXECUTE FUNCTION public.vortex_require_secure_manual_delivery_quote();
+
+DROP TRIGGER IF EXISTS vortex_kds_require_delivery_quote
+  ON public.vortex_kds_orders;
+CREATE TRIGGER vortex_kds_require_delivery_quote
+BEFORE INSERT ON public.vortex_kds_orders
+FOR EACH ROW
+EXECUTE FUNCTION public.vortex_require_secure_manual_delivery_quote();
+
+REVOKE ALL ON FUNCTION public.vortex_require_secure_manual_delivery_quote()
+  FROM PUBLIC, anon, authenticated;
 
 -- Impede contornar a validação chamando diretamente a RPC antiga.
 REVOKE ALL ON FUNCTION public.rpc_create_manual_delivery_order(uuid, jsonb, jsonb, text)

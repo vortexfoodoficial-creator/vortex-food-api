@@ -197,6 +197,9 @@ BEGIN
       IF p_channel = 'digital' AND v_delivery_fee <= 0 THEN
         RAISE EXCEPTION 'A taxa de entrega do cardápio digital ainda não está configurada para permitir este benefício.';
       END IF;
+      IF v_delivery_fee <= COALESCE(p_existing_delivery_discount, 0) THEN
+        RAISE EXCEPTION 'A entrega já está gratuita pelas regras atuais; este cupom não geraria desconto adicional.';
+      END IF;
       v_delivery_discount := round(greatest(0, v_delivery_fee - COALESCE(p_existing_delivery_discount, 0)), 2);
     WHEN 'product_discount' THEN
       SELECT COALESCE(sum(round(

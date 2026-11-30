@@ -1,4 +1,4 @@
--- VORTEX FUSION
+-- VORTEX FOOD
 -- Ledger central e idempotente de cupons e promoções aplicados aos pedidos.
 -- Esta migration cria somente a estrutura. O consumo será gravado pelas RPCs
 -- transacionais de criação de pedido, nunca diretamente pelo navegador.

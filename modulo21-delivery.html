@@ -793,25 +793,29 @@
         (ref ? ' | Ref: ' + ref : '');
 
       if (manualGroup) manualGroup.style.display = deliveryType === 'combinar' ? 'block' : 'none';
+      let agreedFee = null;
       if (deliveryType === 'combinar') {
-        const agreedFee = parseDeliveryCurrency(manualInput?.value);
+        agreedFee = parseDeliveryCurrency(manualInput?.value);
         if (agreedFee == null) {
           deliveryPricing = { status: 'not_configured', deliveryFee: 0, deliveryDiscount: 0, courierDue: null, distanceKm: null, message: 'Taxa a combinar: informe o valor acertado com o cliente. Nenhum valor será presumido.' };
-        } else {
-          deliveryPricing = { status: 'ready', deliveryFee: agreedFee, deliveryDiscount: 0, courierDue: null, distanceKm: null, message: 'Taxa informada manualmente conforme combinado com o cliente.' };
+          if (host) host.textContent = deliveryPricing.message;
+          updateDeliveryTotalDisplay();
+          return false;
         }
-        if (host) host.textContent = deliveryPricing.message;
-        updateDeliveryTotalDisplay();
-        return deliveryPricing.status === 'ready';
       }
 
-      if (host) host.textContent = 'Calculando taxa conforme as regras da loja...';
+      if (host) host.textContent = deliveryType === 'combinar'
+        ? 'Validando a taxa combinada e calculando a remuneração do entregador...'
+        : 'Calculando taxa conforme as regras da loja...';
       try {
         const client = typeof getSupabase === 'function' ? getSupabase() : null;
         if (!client?.functions?.invoke) throw new Error('Serviço de cálculo de taxa indisponível.');
         const subtotal = deliveryCart.reduce((sum, item) => sum + (Number(item.price) || 0) * (Number(item.qty) || 0), 0);
         const result = await client.functions.invoke('calculate-delivery-distance', {
-          body: { action: 'quote_customer_fee', address, neighborhood, subtotal }
+          body: {
+            action: 'quote_customer_fee', address, neighborhood, subtotal,
+            manual_delivery_fee: deliveryType === 'combinar' ? agreedFee : null
+          }
         });
         if (sequence !== deliveryFeeQuoteSequence) return false;
         const data = result.data || {};
@@ -833,7 +837,7 @@
             ? ' · desconto na entrega: ' + deliveryPricing.deliveryDiscount.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
             : '';
           const distanceText = deliveryPricing.distanceKm == null ? '' : ' · distância viária: ' + deliveryPricing.distanceKm.toFixed(2).replace('.', ',') + ' km';
-          host.textContent = 'Taxa de entrega: ' + feeText + discountText + distanceText;
+          host.textContent = (deliveryType === 'combinar' ? 'Taxa combinada: ' : 'Taxa de entrega: ') + feeText + discountText + distanceText;
         }
         updateDeliveryTotalDisplay();
         return true;

@@ -50,6 +50,10 @@ SET search_path = pg_catalog, public, extensions, auth
 AS $function$
 DECLARE
   v_quote public.vortex_delivery_fee_quotes%ROWTYPE;
+  v_existing_sale public.vortex_sales_history%ROWTYPE;
+  v_existing_order public.vortex_kds_orders%ROWTYPE;
+  v_has_sale boolean := false;
+  v_has_order boolean := false;
   v_order_id text;
   v_address text;
   v_sale_subtotal numeric(12,2);
@@ -64,6 +68,81 @@ BEGIN
      OR NOT public.vortex_user_has_store_access(p_store_id)
      OR NOT public.vortex_user_has_permission(p_store_id, 'delivery.manage') THEN
     RAISE EXCEPTION 'Acesso não autorizado para registrar delivery.';
+  END IF;
+
+  IF jsonb_typeof(p_sale) IS DISTINCT FROM 'object'
+     OR jsonb_typeof(p_order) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'Dados da venda ou do pedido inválidos.';
+  END IF;
+
+  v_order_id := NULLIF(btrim(COALESCE(p_sale->>'id', p_order->>'id')), '');
+  IF v_order_id IS NULL
+     OR v_order_id IS DISTINCT FROM NULLIF(btrim(p_order->>'id'), '') THEN
+    RAISE EXCEPTION 'Os identificadores da venda e do pedido precisam ser iguais.';
+  END IF;
+
+  -- Se a primeira tentativa gravou tudo mas a resposta se perdeu, devolve os
+  -- valores efetivamente salvos. Não recalcula a taxa nem cria uma segunda venda.
+  SELECT * INTO v_existing_sale
+  FROM public.vortex_sales_history
+  WHERE store_id = p_store_id AND id = v_order_id;
+  v_has_sale := FOUND;
+
+  SELECT * INTO v_existing_order
+  FROM public.vortex_kds_orders
+  WHERE store_id = p_store_id AND id = v_order_id;
+  v_has_order := FOUND;
+
+  IF v_has_sale OR v_has_order THEN
+    IF NOT v_has_sale OR NOT v_has_order THEN
+      RAISE EXCEPTION 'Foi encontrado um registro parcial deste pedido. Não será criada uma duplicata.';
+    END IF;
+
+    IF lower(COALESCE(v_existing_sale.status, '')) IN ('cancelled', 'canceled')
+       OR lower(COALESCE(v_existing_sale.financial_status, '')) = 'reversed'
+       OR lower(COALESCE(v_existing_order.status, '')) IN ('cancelled', 'canceled') THEN
+      RAISE EXCEPTION 'Este pedido já foi cancelado. Atualize a tela antes de criar outro.';
+    END IF;
+
+    IF v_existing_sale.client IS DISTINCT FROM COALESCE(p_sale->>'client', '')
+       OR v_existing_sale.channel IS DISTINCT FROM COALESCE(p_sale->>'channel', '')
+       OR v_existing_sale.pay_method IS DISTINCT FROM COALESCE(p_sale->>'pay_method', p_sale->>'payment', '')
+       OR v_existing_sale.date IS DISTINCT FROM COALESCE(NULLIF(p_sale->>'date', '')::date, current_date)
+       OR v_existing_sale.time IS DISTINCT FROM COALESCE(p_sale->>'time', '')
+       OR v_existing_sale.items IS DISTINCT FROM COALESCE(p_sale->'items', '[]'::jsonb)
+       OR v_existing_sale.coupon_code IS DISTINCT FROM NULLIF(upper(btrim(COALESCE(p_coupon_code, ''))), '')
+       OR v_existing_order.client IS DISTINCT FROM COALESCE(p_order->>'client', '')
+       OR v_existing_order.origin IS DISTINCT FROM COALESCE(p_order->>'origin', '')
+       OR v_existing_order.address IS DISTINCT FROM COALESCE(p_order->>'address', '')
+       OR v_existing_order.payment IS DISTINCT FROM COALESCE(p_order->>'payment', p_order->>'payMethod', '')
+       OR v_existing_order.cashgiven IS DISTINCT FROM COALESCE(
+         NULLIF(COALESCE(p_order->>'cashGiven', p_order->>'cashgiven'), '')::numeric, 0
+       )
+       OR v_existing_order.date IS DISTINCT FROM COALESCE(NULLIF(p_order->>'date', '')::date, current_date)
+       OR v_existing_order.time IS DISTINCT FROM COALESCE(p_order->>'time', '')
+       OR v_existing_order.items IS DISTINCT FROM COALESCE(p_order->'items', '[]'::jsonb)
+       OR v_existing_order.observation IS DISTINCT FROM COALESCE(p_order->>'observation', '') THEN
+      RAISE EXCEPTION 'Este identificador já pertence a outro pedido. O registro existente foi preservado.';
+    END IF;
+
+    RETURN jsonb_build_object(
+      'success', true,
+      'idempotent', true,
+      'sale', jsonb_build_object('success', true, 'sale_id', v_order_id, 'idempotent', true),
+      'order', jsonb_build_object('success', true, 'order_id', v_order_id, 'idempotent', true),
+      'financials', jsonb_build_object(
+        'subtotal', COALESCE(v_existing_sale.subtotal, 0),
+        'product_discount', COALESCE(v_existing_sale.discount, 0),
+        'delivery_fee', COALESCE(v_existing_sale.delivery_fee, 0),
+        'delivery_discount', COALESCE(v_existing_sale.delivery_discount, 0),
+        'total', COALESCE(v_existing_sale.total, 0),
+        'courier_due', v_existing_sale.courier_due
+      ),
+      'coupon_code', v_existing_sale.coupon_code,
+      'coupon_type', v_existing_sale.coupon_type,
+      'promotion_id', v_existing_sale.promotion_id,
+      'promotion_name', v_existing_sale.promotion_name
+    );
   END IF;
 
   IF p_quote_id IS NULL THEN
@@ -82,12 +161,6 @@ BEGIN
      OR v_quote.expires_at <= now()
      OR v_quote.consumed_at IS NOT NULL THEN
     RAISE EXCEPTION 'A cotação da entrega expirou, já foi utilizada ou não é válida. Calcule novamente.';
-  END IF;
-
-  v_order_id := NULLIF(btrim(COALESCE(p_sale->>'id', p_order->>'id')), '');
-  IF v_order_id IS NULL
-     OR v_order_id IS DISTINCT FROM NULLIF(btrim(p_order->>'id'), '') THEN
-    RAISE EXCEPTION 'Os identificadores da venda e do pedido precisam ser iguais.';
   END IF;
 
   v_address := regexp_replace(btrim(COALESCE(p_order->>'address', '')), '[[:space:]]+', ' ', 'g');

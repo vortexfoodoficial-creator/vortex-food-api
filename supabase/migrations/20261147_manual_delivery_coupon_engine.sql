@@ -227,12 +227,23 @@ BEGIN
         RAISE EXCEPTION 'Adicione o produto participante ao pedido para usar este cupom.';
       END IF;
     WHEN 'free_product' THEN
-      -- Um resgate deste tipo concede uma unidade grátis, não todas as
-      -- unidades do mesmo produto que o cliente colocar no carrinho.
-      SELECT COALESCE(min(COALESCE(NULLIF(i.value->>'price', '')::numeric, 0)), 0)
+      -- Concede somente a quantidade Y configurada; unidades excedentes
+      -- do mesmo produto continuam sendo cobradas normalmente.
+      SELECT round(COALESCE(sum(
+        eligible.price * greatest(0, least(eligible.qty, v_get_qty - eligible.qty_before))
+      ), 0), 2)
       INTO v_product_discount
-      FROM jsonb_array_elements(p_items) AS i(value)
-      WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_free_product_id;
+      FROM (
+        SELECT
+          COALESCE(NULLIF(i.value->>'price', '')::numeric, 0) AS price,
+          COALESCE(NULLIF(i.value->>'qty', '')::integer,
+                   NULLIF(i.value->>'quantity', '')::integer, 0) AS qty,
+          COALESCE(sum(COALESCE(NULLIF(i.value->>'qty', '')::integer,
+                                NULLIF(i.value->>'quantity', '')::integer, 0))
+            OVER (ORDER BY i.ordinality ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS qty_before
+        FROM jsonb_array_elements(p_items) WITH ORDINALITY AS i(value, ordinality)
+        WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_free_product_id
+      ) AS eligible;
       IF v_product_discount <= 0 THEN
         RAISE EXCEPTION 'Adicione o produto grátis ao pedido para usar este cupom.';
       END IF;

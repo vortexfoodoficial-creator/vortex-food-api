@@ -1,4 +1,4 @@
--- VORTEX FUSION
+-- VORTEX FOOD
 -- Motor inicial de cupons no delivery manual.
 -- O cálculo é feito no banco; o navegador não define os valores do desconto.
 -- O wrapper cria venda, pedido KDS e resgate na mesma transação.

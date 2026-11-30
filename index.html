@@ -684,7 +684,7 @@
       const dashboardProfitUnavailable = !!(dashboardFinancialLoadError || courierDeliveryLoadError);
       const profitMargin = netSales > 0 ? ((netOperationalProfit / netSales) * 100).toFixed(1) : '0.0';
       const ticketMedio = totalOrdersCount > 0 ? netSales / totalOrdersCount : 0;
-      const pointPercent = Math.min(100, Math.round((grossSales / monthlyGoal) * 100));
+      const pointPercent = Math.min(100, Math.round((netSales / monthlyGoal) * 100));
       const activeKds = kdsOrders.filter(o => o.status !== 'finished' && o.status !== 'cancelled').length;
       const deliveringCount = kdsOrders.filter(o => o.status === 'delivering').length;
 
@@ -714,12 +714,12 @@
         }
       });
 
-      const pPdv = grossSales > 0 ? Math.round((channelPdv / grossSales) * 100) : 0;
-      const pMesas = grossSales > 0 ? Math.round((channelMesas / grossSales) * 100) : 0;
-      const pDelivery = grossSales > 0 ? Math.round((channelDelivery / grossSales) * 100) : 0;
-      const pIFood = grossSales > 0 ? Math.round((channelIFood / grossSales) * 100) : 0;
-      const p99 = grossSales > 0 ? Math.round((channel99 / grossSales) * 100) : 0;
-      const pKeeta = grossSales > 0 ? Math.round((channelKeeta / grossSales) * 100) : 0;
+      const pPdv = netSales > 0 ? Math.round((channelPdv / grossSales) * 100) : 0;
+      const pMesas = netSales > 0 ? Math.round((channelMesas / grossSales) * 100) : 0;
+      const pDelivery = netSales > 0 ? Math.round((channelDelivery / grossSales) * 100) : 0;
+      const pIFood = netSales > 0 ? Math.round((channelIFood / grossSales) * 100) : 0;
+      const p99 = netSales > 0 ? Math.round((channel99 / grossSales) * 100) : 0;
+      const pKeeta = netSales > 0 ? Math.round((channelKeeta / grossSales) * 100) : 0;
 
       let payPix = 0, payDebit = 0, payCredit = 0, payVr = 0, payVa = 0, payDinheiro = 0;
       salesHistory.forEach(s => {
@@ -744,12 +744,12 @@
         }
       });
 
-      const pPix = grossSales > 0 ? Math.round((payPix / grossSales) * 100) : 0;
-      const pDebit = grossSales > 0 ? Math.round((payDebit / grossSales) * 100) : 0;
-      const pCredit = grossSales > 0 ? Math.round((payCredit / grossSales) * 100) : 0;
-      const pVr = grossSales > 0 ? Math.round((payVr / grossSales) * 100) : 0;
-      const pVa = grossSales > 0 ? Math.round((payVa / grossSales) * 100) : 0;
-      const pDinheiro = grossSales > 0 ? Math.round((payDinheiro / grossSales) * 100) : 0;
+      const pPix = netSales > 0 ? Math.round((payPix / grossSales) * 100) : 0;
+      const pDebit = netSales > 0 ? Math.round((payDebit / grossSales) * 100) : 0;
+      const pCredit = netSales > 0 ? Math.round((payCredit / grossSales) * 100) : 0;
+      const pVr = netSales > 0 ? Math.round((payVr / grossSales) * 100) : 0;
+      const pVa = netSales > 0 ? Math.round((payVa / grossSales) * 100) : 0;
+      const pDinheiro = netSales > 0 ? Math.round((payDinheiro / grossSales) * 100) : 0;
 
       // Atualização otimizada dos elementos DOM
       document.getElementById('sidebarStoreName').innerText = storeName;

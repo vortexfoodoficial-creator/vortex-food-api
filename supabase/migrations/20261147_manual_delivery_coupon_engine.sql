@@ -262,7 +262,10 @@ BEGIN
         RAISE EXCEPTION 'Configure a categoria participante neste cupom.';
       END IF;
       SELECT round(COALESCE(sum(
-        COALESCE(NULLIF(i.value->>'catalogPrice', '')::numeric, 0)
+        LEAST(
+          COALESCE(NULLIF(i.value->>'catalogPrice', '')::numeric, 0),
+          COALESCE(NULLIF(i.value->>'price', '')::numeric, 0)
+        )
         * COALESCE(NULLIF(i.value->>'qty', '')::integer,
                    NULLIF(i.value->>'quantity', '')::integer, 0)
         * least(v_value, 100) / 100

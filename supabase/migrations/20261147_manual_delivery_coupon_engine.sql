@@ -48,6 +48,9 @@ DECLARE
   v_price numeric(12,2);
   v_item jsonb;
   v_item_id text;
+  v_items jsonb := COALESCE(p_items, '[]'::jsonb);
+  v_catalog jsonb;
+  v_category_name text;
   v_discount_type text;
   v_order_id text := NULLIF(btrim(COALESCE(p_order_id, '')), '');
 BEGIN
@@ -66,7 +69,30 @@ BEGIN
     RAISE EXCEPTION 'O cardápio público deste estabelecimento não está habilitado.';
   END IF;
 
-  FOR v_item IN SELECT value FROM jsonb_array_elements(p_items)
+  -- Categorias são resolvidas no catálogo da própria loja, nunca confiando
+  -- em categoria enviada pelo navegador.
+  SELECT data INTO v_catalog
+  FROM public.vortex_store_documents
+  WHERE store_id = p_store_id AND document_key = 'catalog';
+
+  SELECT COALESCE(jsonb_agg(
+    item.value || jsonb_build_object(
+      'category',
+      COALESCE((
+        SELECT product.value->>'group'
+        FROM jsonb_array_elements(
+          CASE WHEN jsonb_typeof(v_catalog->'products') = 'array'
+            THEN v_catalog->'products' ELSE '[]'::jsonb END
+        ) AS product(value)
+        WHERE product.value->>'id' = COALESCE(item.value->>'productId', item.value->>'product_id', item.value->>'id')
+        LIMIT 1
+      ), '')
+    )
+  ), '[]'::jsonb)
+  INTO v_items
+  FROM jsonb_array_elements(v_items) AS item(value);
+
+  FOR v_item IN SELECT value FROM jsonb_array_elements(v_items)
   LOOP
     v_item_id := COALESCE(v_item->>'productId', v_item->>'product_id', v_item->>'id');
     v_qty := COALESCE(NULLIF(v_item->>'qty', '')::integer,
@@ -191,11 +217,12 @@ BEGIN
 
   v_discount_type := COALESCE(v_coupon->>'type', '');
   v_value := COALESCE(NULLIF(v_coupon->>'value', '')::numeric, 0);
-  IF v_discount_type IN ('percent', 'fixed', 'product_discount', 'delivery_percent', 'delivery_fixed') AND v_value <= 0 THEN
+  IF v_discount_type IN ('percent', 'fixed', 'product_discount', 'category_discount', 'delivery_percent', 'delivery_fixed') AND v_value <= 0 THEN
     RAISE EXCEPTION 'O valor deste cupom é inválido.';
   END IF;
   v_product_id := COALESCE(v_coupon->>'productId', '');
   v_free_product_id := COALESCE(v_coupon->>'freeProductId', '');
+  v_category_name := NULLIF(btrim(COALESCE(v_coupon->>'categoryName', '')), '');
   v_buy_qty := greatest(1, COALESCE(NULLIF(v_coupon->>'buyQty', '')::integer, 1));
   v_get_qty := greatest(1, COALESCE(NULLIF(v_coupon->>'getQty', '')::integer, 1));
   v_get_discount := least(100, greatest(1, COALESCE(NULLIF(v_coupon->>'getDiscount', '')::numeric, 100)));
@@ -228,6 +255,22 @@ BEGIN
         RAISE EXCEPTION 'A entrega já está gratuita pelas regras atuais; este cupom não geraria desconto adicional.';
       END IF;
       v_delivery_discount := round(greatest(0, v_delivery_fee - COALESCE(p_existing_delivery_discount, 0)), 2);
+    WHEN 'category_discount' THEN
+      IF v_category_name IS NULL THEN
+        RAISE EXCEPTION 'Configure a categoria participante neste cupom.';
+      END IF;
+      SELECT round(COALESCE(sum(
+        COALESCE(NULLIF(i.value->>'price', '')::numeric, 0)
+        * COALESCE(NULLIF(i.value->>'qty', '')::integer,
+                   NULLIF(i.value->>'quantity', '')::integer, 0)
+        * least(v_value, 100) / 100
+      ), 0), 2)
+      INTO v_product_discount
+      FROM jsonb_array_elements(v_items) AS i(value)
+      WHERE lower(btrim(COALESCE(i.value->>'category', ''))) = lower(v_category_name);
+      IF v_product_discount <= 0 THEN
+        RAISE EXCEPTION 'Adicione ao pedido pelo menos um produto da categoria participante.';
+      END IF;
     WHEN 'product_discount' THEN
       SELECT COALESCE(sum(round(
         COALESCE(NULLIF(i.value->>'price', '')::numeric, 0)
@@ -236,7 +279,7 @@ BEGIN
         * least(v_value, 100) / 100, 2
       )), 0)
       INTO v_product_discount
-      FROM jsonb_array_elements(p_items) AS i(value)
+      FROM jsonb_array_elements(v_items) AS i(value)
       WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_product_id;
       IF v_product_discount <= 0 THEN
         RAISE EXCEPTION 'Adicione o produto participante ao pedido para usar este cupom.';
@@ -256,7 +299,7 @@ BEGIN
           COALESCE(sum(COALESCE(NULLIF(i.value->>'qty', '')::integer,
                                 NULLIF(i.value->>'quantity', '')::integer, 0))
             OVER (ORDER BY i.ordinality ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS qty_before
-        FROM jsonb_array_elements(p_items) WITH ORDINALITY AS i(value, ordinality)
+        FROM jsonb_array_elements(v_items) WITH ORDINALITY AS i(value, ordinality)
         WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_free_product_id
       ) AS eligible;
       IF v_product_discount <= 0 THEN
@@ -266,13 +309,13 @@ BEGIN
       SELECT COALESCE(sum(COALESCE(NULLIF(i.value->>'qty', '')::integer,
                                    NULLIF(i.value->>'quantity', '')::integer, 0)), 0)
       INTO v_buy_count
-      FROM jsonb_array_elements(p_items) AS i(value)
+      FROM jsonb_array_elements(v_items) AS i(value)
       WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_product_id;
 
       SELECT COALESCE(sum(COALESCE(NULLIF(i.value->>'qty', '')::integer,
                                    NULLIF(i.value->>'quantity', '')::integer, 0)), 0)
       INTO v_benefit_count
-      FROM jsonb_array_elements(p_items) AS i(value)
+      FROM jsonb_array_elements(v_items) AS i(value)
       WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_free_product_id;
 
       IF v_product_id = v_free_product_id THEN
@@ -304,7 +347,7 @@ BEGIN
           COALESCE(sum(COALESCE(NULLIF(i.value->>'qty', '')::integer,
                                 NULLIF(i.value->>'quantity', '')::integer, 0))
             OVER (ORDER BY i.ordinality ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS qty_before
-        FROM jsonb_array_elements(p_items) WITH ORDINALITY AS i(value, ordinality)
+        FROM jsonb_array_elements(v_items) WITH ORDINALITY AS i(value, ordinality)
         WHERE COALESCE(i.value->>'productId', i.value->>'product_id', i.value->>'id') = v_free_product_id
       ) AS eligible;
     ELSE

@@ -144,6 +144,11 @@ BEGIN
     RAISE EXCEPTION 'Este cupom expirou.';
   END IF;
 
+  IF v_coupon ? 'channels'
+     AND jsonb_typeof(v_coupon->'channels') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'A configuração de canais deste cupom é inválida. Edite e salve o cupom novamente.';
+  END IF;
+
   IF NOT COALESCE(
     (SELECT bool_or(value = p_channel)
      FROM jsonb_array_elements_text(

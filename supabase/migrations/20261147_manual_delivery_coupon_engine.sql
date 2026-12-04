@@ -48,7 +48,8 @@ DECLARE
   v_price numeric(12,2);
   v_item jsonb;
   v_item_id text;
-  v_items jsonb := COALESCE(p_items, '[]'::jsonb);
+  v_source_items jsonb := COALESCE(p_items, '[]'::jsonb);
+  v_items jsonb;
   v_catalog jsonb;
   v_category_name text;
   v_discount_type text;
@@ -77,20 +78,21 @@ BEGIN
 
   SELECT COALESCE(jsonb_agg(
     item.value || jsonb_build_object(
-      'category',
-      COALESCE((
-        SELECT product.value->>'group'
-        FROM jsonb_array_elements(
-          CASE WHEN jsonb_typeof(v_catalog->'products') = 'array'
-            THEN v_catalog->'products' ELSE '[]'::jsonb END
-        ) AS product(value)
-        WHERE product.value->>'id' = COALESCE(item.value->>'productId', item.value->>'product_id', item.value->>'id')
-        LIMIT 1
-      ), '')
+      'category', COALESCE(product.value->>'group', ''),
+      'catalogPrice', COALESCE(NULLIF(product.value->>'price', '')::numeric, 0)
     )
   ), '[]'::jsonb)
   INTO v_items
-  FROM jsonb_array_elements(v_items) AS item(value);
+  FROM jsonb_array_elements(v_source_items) AS item(value)
+  LEFT JOIN LATERAL (
+    SELECT p.value
+    FROM jsonb_array_elements(
+      CASE WHEN jsonb_typeof(v_catalog->'products') = 'array'
+        THEN v_catalog->'products' ELSE '[]'::jsonb END
+    ) AS p(value)
+    WHERE p.value->>'id' = COALESCE(item.value->>'productId', item.value->>'product_id', item.value->>'id')
+    LIMIT 1
+  ) AS product ON true;
 
   FOR v_item IN SELECT value FROM jsonb_array_elements(v_items)
   LOOP
@@ -260,7 +262,7 @@ BEGIN
         RAISE EXCEPTION 'Configure a categoria participante neste cupom.';
       END IF;
       SELECT round(COALESCE(sum(
-        COALESCE(NULLIF(i.value->>'price', '')::numeric, 0)
+        COALESCE(NULLIF(i.value->>'catalogPrice', '')::numeric, 0)
         * COALESCE(NULLIF(i.value->>'qty', '')::integer,
                    NULLIF(i.value->>'quantity', '')::integer, 0)
         * least(v_value, 100) / 100

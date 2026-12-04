@@ -508,6 +508,12 @@ BEGIN
 END;
 $function$;
 
+-- O calculador é interno: somente as RPCs SECURITY DEFINER podem invocá-lo.
+-- Evita execução direta por anon/authenticated e exposição do hash do telefone.
+REVOKE ALL ON FUNCTION public.vortex_calculate_automatic_promotion(
+  uuid, text, jsonb, numeric, numeric, text, text
+) FROM PUBLIC, anon, authenticated;
+
 REVOKE ALL ON FUNCTION public.rpc_create_manual_delivery_order(uuid, jsonb, jsonb, text)
   FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.rpc_create_manual_delivery_order(uuid, jsonb, jsonb, text)

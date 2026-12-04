@@ -1,10 +1,12 @@
 -- VORTEX FOOD
+
+BEGIN;
+
 -- Motor central de promoções automáticas: primeira compra, aniversário,
 -- agenda, pedido mínimo, fidelidade e canal. Cupons informados pelo cliente
 -- têm prioridade; não acumulamos uma promoção automática com um cupom.
 -- NÃO executar até receber a confirmação de que o pacote de migrações está pronto.
 
-BEGIN;
 
 ALTER TABLE public.vortex_sales_history
   ADD COLUMN IF NOT EXISTS promotion_id text,
@@ -718,7 +720,6 @@ GRANT EXECUTE ON FUNCTION public.rpc_create_public_delivery_order(
 -- correto antes de confirmar pagamento em dinheiro. O checkout recalcula tudo.
 -- NÃO executar até receber a confirmação de que o pacote de migrações está pronto.
 
-BEGIN;
 
 CREATE OR REPLACE FUNCTION public.rpc_quote_manual_automatic_promotion(
   p_store_id uuid,

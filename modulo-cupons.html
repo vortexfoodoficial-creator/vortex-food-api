@@ -272,6 +272,7 @@
             <option value="delivery_percent">Desconto percentual na entrega</option>
             <option value="delivery_fixed">Desconto fixo na entrega</option>
             <option value="product_discount">Desconto em produto específico</option>
+            <option value="category_discount">Desconto em categoria</option>
             <option value="free_product">Produto grátis</option>
             <option value="bogo">Compre X e leve Y</option>
           </select>
@@ -300,6 +301,7 @@
       </div>
 
       <div class="form-group"><label for="couponProductId">Produto beneficiado (ID do produto):</label><input type="text" id="couponProductId" placeholder="ID do produto no catálogo"></div>
+      <div class="form-group"><label for="couponCategoryName">Categoria / grupo participante:</label><input type="text" id="couponCategoryName" maxlength="100" placeholder="Nome igual ao grupo no cardápio"></div>
       <div class="form-group"><label for="couponFreeProductId">Produto grátis / produto Y (ID):</label><input type="text" id="couponFreeProductId" placeholder="ID do produto concedido"></div>
       <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="couponBuyQty">Quantidade X (somente BOGO):</label><input type="number" id="couponBuyQty" min="1" max="99" value="1"></div><div class="form-group" style="flex:1;"><label for="couponGetQty">Unidades grátis / quantidade Y:</label><input type="number" id="couponGetQty" min="1" max="99" value="1"></div></div>
       <div class="form-group"><label for="couponGetDiscount">Desconto no item Y (%; usado no compre X e leve Y):</label><input type="number" id="couponGetDiscount" min="1" max="100" value="100"></div>
@@ -443,9 +445,9 @@
           const realUsageCount = couponUsageAvailable ? Number(couponUsageCounts[String(c.id)] || 0) : null;
           if (realUsageCount != null) totalRedeemed += realUsageCount;
 
-          const typeLabels = { percent: 'Desconto percentual', fixed: 'Desconto fixo', free_delivery: 'Entrega grátis', delivery_percent: 'Desconto percentual na entrega', delivery_fixed: 'Desconto fixo na entrega', product_discount: 'Desconto em produto', free_product: 'Produto grátis', bogo: 'Compre X e leve Y' };
+          const typeLabels = { percent: 'Desconto percentual', fixed: 'Desconto fixo', free_delivery: 'Entrega grátis', delivery_percent: 'Desconto percentual na entrega', delivery_fixed: 'Desconto fixo na entrega', product_discount: 'Desconto em produto', category_discount: 'Desconto em categoria', free_product: 'Produto grátis', bogo: 'Compre X e leve Y' };
           let discountStr = typeLabels[c.type] || 'Benefício configurado';
-          if (['percent','product_discount','delivery_percent'].includes(c.type)) discountStr += ' · ' + Number(c.value || 0).toLocaleString('pt-BR') + '%';
+          if (['percent','product_discount','category_discount','delivery_percent'].includes(c.type)) discountStr += ' · ' + Number(c.value || 0).toLocaleString('pt-BR') + '%';
           else if (['fixed','delivery_fixed'].includes(c.type)) discountStr += ' · ' + Number(c.value || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
           else if (c.type === 'bogo') discountStr += ' · ' + (c.buyQty || 1) + ' compra(m), ' + (c.getQty || 1) + ' benefício(s)';
           let minOrderStr = c.minOrder > 0 ? `R$ ${parseFloat(c.minOrder).toFixed(2).replace('.', ',')}` : 'Sem mínimo';
@@ -498,7 +500,7 @@
       const wrapper = document.getElementById('couponValueWrapper');
       const symbol = document.getElementById('couponValueSymbol');
       const noValue = ['free_delivery','free_product','bogo'].includes(type);
-      const percent = ['percent','product_discount','delivery_percent'].includes(type);
+      const percent = ['percent','product_discount','category_discount','delivery_percent'].includes(type);
       label.innerText = noValue ? 'Este benefício não exige valor' : (percent ? 'Valor (%): *' : 'Valor (R$): *');
       wrapper.style.display = noValue ? 'none' : 'flex';
       wrapper.className = percent ? 'input-suffix-wrapper' : 'input-prefix-wrapper';
@@ -539,6 +541,7 @@
       document.getElementById('couponMaxUses').value = '';
       document.getElementById('couponExpiration').value = '';
       document.getElementById('couponProductId').value = '';
+      document.getElementById('couponCategoryName').value = '';
       document.getElementById('couponFreeProductId').value = '';
       document.getElementById('couponBuyQty').value = '1';
       document.getElementById('couponGetQty').value = '1';
@@ -562,6 +565,7 @@
       const value = ['free_delivery','free_product','bogo'].includes(type) ? 0 : parseCurrencyToFloat(document.getElementById('couponValue').value);
       const minOrder = parseCurrencyToFloat(document.getElementById('couponMinOrder').value);
       const productId = document.getElementById('couponProductId').value.trim();
+      const categoryName = document.getElementById('couponCategoryName').value.trim();
       const freeProductId = document.getElementById('couponFreeProductId').value.trim();
       const buyQty = Math.max(1, parseInt(document.getElementById('couponBuyQty').value) || 1);
       const getQty = Math.max(1, parseInt(document.getElementById('couponGetQty').value) || 1);
@@ -584,6 +588,7 @@
       if (!code || channels.length === 0 || (requiresValue && value <= 0) || invalidLimits || invalidDateRange ||
           unsupportedDigitalFreeDelivery ||
           (type === 'product_discount' && !productId) ||
+          (type === 'category_discount' && !categoryName) ||
           (type === 'free_product' && !freeProductId) ||
           (type === 'bogo' && (!productId || !freeProductId))) {
         const message = unsupportedDigitalFreeDelivery
@@ -613,6 +618,7 @@
           c.maxUses = maxUses;
           c.expiration = expiration;
           c.productId = productId;
+          c.categoryName = categoryName;
           c.freeProductId = freeProductId;
           c.buyQty = buyQty;
           c.getQty = getQty;
@@ -631,7 +637,7 @@
         coupons.push({
           id: 'c_' + Date.now(),
           code, type, value, minOrder, maxUses, usedCount: 0, expiration,
-          productId, freeProductId, buyQty, getQty, getDiscount,
+          productId, categoryName, freeProductId, buyQty, getQty, getDiscount,
           perCustomerLimit, startsAt, channels,
           stackable, status
         });
@@ -664,6 +670,7 @@
       document.getElementById('couponMaxUses').value = c.maxUses || '';
       document.getElementById('couponExpiration').value = c.expiration || '';
       document.getElementById('couponProductId').value = c.productId || '';
+       document.getElementById('couponCategoryName').value = c.categoryName || '';
       document.getElementById('couponFreeProductId').value = c.freeProductId || '';
       document.getElementById('couponBuyQty').value = c.buyQty || 1;
       document.getElementById('couponGetQty').value = c.getQty || 1;

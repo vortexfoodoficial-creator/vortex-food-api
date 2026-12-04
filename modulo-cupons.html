@@ -301,7 +301,7 @@
       </div>
 
       <div class="form-group"><label for="couponProductId">Produto beneficiado (ID do produto):</label><input type="text" id="couponProductId" placeholder="ID do produto no catálogo"></div>
-      <div class="form-group"><label for="couponCategoryName">Categoria / grupo participante:</label><input type="text" id="couponCategoryName" maxlength="100" placeholder="Nome igual ao grupo no cardápio"></div>
+      <div class="form-group" id="couponCategoryGroup" style="display:none;"><label for="couponCategoryName">Categoria / grupo participante:</label><input type="text" id="couponCategoryName" maxlength="100" placeholder="Nome igual ao grupo no cardápio"><small style="color:var(--text-muted);">Use o mesmo nome da categoria cadastrada no cardápio. A validação é feita pelo catálogo da loja.</small></div>
       <div class="form-group"><label for="couponFreeProductId">Produto grátis / produto Y (ID):</label><input type="text" id="couponFreeProductId" placeholder="ID do produto concedido"></div>
       <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="couponBuyQty">Quantidade X (somente BOGO):</label><input type="number" id="couponBuyQty" min="1" max="99" value="1"></div><div class="form-group" style="flex:1;"><label for="couponGetQty">Unidades grátis / quantidade Y:</label><input type="number" id="couponGetQty" min="1" max="99" value="1"></div></div>
       <div class="form-group"><label for="couponGetDiscount">Desconto no item Y (%; usado no compre X e leve Y):</label><input type="number" id="couponGetDiscount" min="1" max="100" value="100"></div>
@@ -508,6 +508,8 @@
       symbol.style.right = percent ? '12px' : 'auto';
       symbol.style.left = percent ? 'auto' : '10px';
       document.getElementById('couponValue').required = !noValue;
+      const categoryGroup = document.getElementById('couponCategoryGroup');
+      if (categoryGroup) categoryGroup.style.display = type === 'category_discount' ? 'block' : 'none';
     }
 
     function maskCurrencyInput(input) {

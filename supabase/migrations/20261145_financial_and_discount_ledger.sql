@@ -1,11 +1,12 @@
 -- VORTEX FOOD: estrutura financeira, ledger de descontos e estorno transacional.
--- Mantém a taxa cobrada do cliente separada do repasse ao entregador.
 
 BEGIN;
+
+-- Mantém a taxa cobrada do cliente separada do repasse ao entregador.
+
 
 -- VORTEX FOOD: estrutura financeira, ledger de descontos e estorno transacional.
 -- Mantém a taxa cobrada do cliente separada do repasse ao entregador.
-BEGIN;
 
 ALTER TABLE public.vortex_sales_history
   ADD COLUMN IF NOT EXISTS delivery_fee numeric(12,2) NOT NULL DEFAULT 0,
@@ -377,7 +378,6 @@ GRANT EXECUTE ON FUNCTION public.rpc_create_kds_order(uuid,jsonb) TO authenticat
 -- transacionais de criação de pedido, nunca diretamente pelo navegador.
 -- NÃO executar antes de concluir e revisar a integração das RPCs.
 
-BEGIN;
 
 CREATE TABLE IF NOT EXISTS public.vortex_discount_redemptions (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -433,7 +433,6 @@ COMMENT ON CONSTRAINT vortex_discount_redemptions_order_discount_key
 -- quando a venda é cancelada/revertida.
 -- NÃO executar até receber a confirmação de que o pacote de migrações está pronto.
 
-BEGIN;
 
 ALTER TABLE public.vortex_discount_redemptions
   ADD COLUMN IF NOT EXISTS reversed_at timestamptz;

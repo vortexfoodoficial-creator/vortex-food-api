@@ -505,7 +505,18 @@ BEGIN
     SET reversed_at = COALESCE(reversed_at, now())
     WHERE store_id = NEW.store_id
       AND order_id = NEW.id
-      AND reversed_at IS NULL;
+      AND reversed_at IS NULL
+      -- O KDS também usa status cancelled quando todos os itens são retirados
+      -- da produção, inclusive com decisão de continuar cobrando. Nesse caso,
+      -- a venda financeira permanece ativa e o benefício não deve ser estornado.
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.vortex_sales_history AS s
+        WHERE s.store_id = NEW.store_id
+          AND s.id = NEW.id
+          AND lower(COALESCE(s.status, '')) NOT IN ('cancelled', 'canceled')
+          AND lower(COALESCE(s.financial_status, '')) <> 'reversed'
+      );
   ELSIF lower(COALESCE(OLD.status, '')) IN ('cancelled', 'canceled') THEN
     UPDATE public.vortex_discount_redemptions AS r
     SET reversed_at = NULL

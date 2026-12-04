@@ -152,7 +152,7 @@ BEGIN
        CASE WHEN jsonb_typeof(v_coupon->'channels') = 'array'
          THEN v_coupon->'channels' ELSE '["manual","digital"]'::jsonb END
      ) AS channel(value)),
-    true
+    jsonb_typeof(v_coupon->'channels') IS DISTINCT FROM 'array'
   ) THEN
     RAISE EXCEPTION 'Este cupom não é válido para pedidos %.', CASE WHEN p_channel = 'digital' THEN 'digitais' ELSE 'manuais' END;
   END IF;

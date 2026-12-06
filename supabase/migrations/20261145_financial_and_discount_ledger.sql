@@ -516,6 +516,15 @@ BEGIN
           AND s.id = NEW.id
           AND lower(COALESCE(s.status, '')) NOT IN ('cancelled', 'canceled')
           AND lower(COALESCE(s.financial_status, '')) <> 'reversed'
+          -- Se todos os itens foram dispensados da cobrança, o pedido não
+          -- gerou venda: o resgate deve voltar a consumir limite zero.
+          AND EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(
+              CASE WHEN jsonb_typeof(s.items) = 'array' THEN s.items ELSE '[]'::jsonb END
+            ) AS item(value)
+            WHERE COALESCE(item.value->>'billingStatus', 'charge') <> 'waive'
+          )
       );
   ELSIF lower(COALESCE(OLD.status, '')) IN ('cancelled', 'canceled') THEN
     UPDATE public.vortex_discount_redemptions AS r

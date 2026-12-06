@@ -16,7 +16,8 @@ DECLARE
   v_usage jsonb;
 BEGIN
   IF auth.uid() IS NULL OR p_store_id IS NULL
-     OR NOT public.vortex_user_has_store_access(p_store_id) THEN
+     OR NOT public.vortex_user_has_store_access(p_store_id)
+     OR NOT public.vortex_user_has_permission(p_store_id, 'coupons.manage') THEN
     RAISE EXCEPTION 'Acesso não autorizado para consultar os resgates de cupons.';
   END IF;
 

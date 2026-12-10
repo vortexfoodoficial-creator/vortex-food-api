@@ -156,6 +156,8 @@ BEGIN
 
   FOR v_promo IN SELECT value FROM jsonb_array_elements(v_promotions)
   LOOP
+    -- Uma regra inválida não pode derrubar o checkout; apenas esta promoção é ignorada.
+    BEGIN
     -- Documento de promoções é JSON editável: não faça cast booleano de conteúdo inválido.
     IF lower(btrim(COALESCE(v_promo->>'active', 'false'))) <> 'true' THEN
       CONTINUE;
@@ -345,6 +347,9 @@ BEGIN
       v_best_product_discount := v_product_discount;
       v_best_delivery_discount := v_delivery_discount;
     END IF;
+    EXCEPTION WHEN others THEN
+      CONTINUE;
+    END;
   END LOOP;
 
   IF v_best_id IS NULL OR v_best_saving <= 0 THEN

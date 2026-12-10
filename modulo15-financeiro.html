@@ -524,7 +524,13 @@
       }
     }
 
-    function formatFloatToCurrency(num) {
+    function isSaleCancelledOrReversed(s) {
+  const status = String(s?.status || '').toLowerCase();
+  const financialStatus = String(s?.financial_status || s?.financialStatus || '').toLowerCase();
+  return status === 'cancelled' || status === 'canceled' || financialStatus === 'reversed';
+}
+
+function formatFloatToCurrency(num) {
       return (num || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
@@ -979,7 +985,7 @@
 
       sales.forEach(s => {
         let val = parseFloat(s.total) || 0;
-        if (s.status === 'cancelled') {
+        if (isSaleCancelledOrReversed(s)) {
           totalCancels += val;
         } else {
           const deliveryFee = Number(s.deliveryFee ?? s.delivery_fee ?? 0) || 0;
@@ -1055,7 +1061,7 @@
       const profitMarginPct = netSales > 0 ? ((netProfit / netSales) * 100).toFixed(1) : '0.0';
 
       document.getElementById('finSalesTotal').innerText = `R$ ${formatFloatToCurrency(grossSales)}`;
-      document.getElementById('finSalesCount').innerText = `${sales.filter(s => s.status !== 'cancelled').length} venda(s) realizada(s)`;
+      document.getElementById('finSalesCount').innerText = `${sales.filter(s => !isSaleCancelledOrReversed(s)).length} venda(s) realizada(s)`;
       
       document.getElementById('finExpensesTotal').innerText = courierPayoutLoadError ? 'Indisponível' : `R$ ${formatFloatToCurrency(totalOperatingExpenses)}`;
       document.getElementById('finCmvTotal').innerText = `R$ ${formatFloatToCurrency(totalCmv)}`;

@@ -69,6 +69,13 @@ DECLARE
   v_start timestamp;
   v_end timestamp;
   v_order_id text := NULLIF(btrim(COALESCE(p_order_id, '')), '');
+  v_product_ids jsonb;
+  v_promotion_metric numeric(12,2);
+  v_tier jsonb;
+  v_tier_threshold numeric(12,2);
+  v_tier_discount_value numeric(12,2);
+  v_best_tier_threshold numeric(12,2);
+  v_quantity_total integer;
 BEGIN
   IF p_store_id IS NULL OR jsonb_typeof(p_items) IS DISTINCT FROM 'array'
      OR p_channel NOT IN ('manual', 'digital') THEN
@@ -220,6 +227,56 @@ BEGIN
       ELSIF v_time_end IS NOT NULL AND v_time > v_time_end THEN
         CONTINUE;
       END IF;
+    ELSIF v_type = 'combo' THEN
+      IF jsonb_typeof(v_promo->'productIds') IS DISTINCT FROM 'array'
+         OR jsonb_array_length(v_promo->'productIds') = 0 THEN
+        CONTINUE;
+      END IF;
+      IF EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements_text(v_promo->'productIds') AS required_product(product_id)
+        WHERE btrim(required_product.product_id) = ''
+           OR NOT EXISTS (
+             SELECT 1
+             FROM jsonb_array_elements(p_items) AS cart_item(value)
+             WHERE COALESCE(
+               cart_item.value->>'productId',
+               cart_item.value->>'product_id',
+               cart_item.value->>'id'
+             ) = btrim(required_product.product_id)
+           )
+      ) THEN
+        CONTINUE;
+      END IF;
+    ELSIF v_type IN ('order_tier', 'quantity_tier') THEN
+      IF jsonb_typeof(v_promo->'tiers') IS DISTINCT FROM 'array' THEN
+        CONTINUE;
+      END IF;
+      IF v_type = 'order_tier' THEN
+        v_promotion_metric := v_subtotal;
+      ELSE
+        SELECT COALESCE(sum(COALESCE(
+          NULLIF(item.value->>'qty', '')::integer,
+          NULLIF(item.value->>'quantity', '')::integer, 0
+        )), 0)::numeric
+        INTO v_promotion_metric
+        FROM jsonb_array_elements(p_items) AS item(value);
+      END IF;
+      v_best_tier_threshold := 0;
+      v_tier_discount_value := NULL;
+      FOR v_tier IN SELECT value FROM jsonb_array_elements(v_promo->'tiers')
+      LOOP
+        v_tier_threshold := COALESCE(NULLIF(v_tier->>'threshold', '')::numeric, 0);
+        IF v_tier_threshold > 0
+           AND v_tier_threshold <= v_promotion_metric
+           AND v_tier_threshold > v_best_tier_threshold THEN
+          v_best_tier_threshold := v_tier_threshold;
+          v_tier_discount_value := NULLIF(v_tier->>'value', '')::numeric;
+        END IF;
+      END LOOP;
+      IF v_tier_discount_value IS NULL OR v_tier_discount_value <= 0 THEN
+        CONTINUE;
+      END IF;
     ELSIF v_type = 'channel' THEN
       -- O escopo já foi validado acima: manual, digital, delivery ou ambos.
       NULL;
@@ -229,6 +286,9 @@ BEGIN
 
     v_benefit := COALESCE(v_promo->>'benefit', 'percent');
     v_value := COALESCE(NULLIF(v_promo->>'value', '')::numeric, 0);
+    IF v_type IN ('order_tier', 'quantity_tier') THEN
+      v_value := v_tier_discount_value;
+    END IF;
     IF v_benefit IN ('percent', 'fixed', 'delivery_percent', 'delivery_fixed') AND v_value <= 0 THEN
       CONTINUE;
     END IF;

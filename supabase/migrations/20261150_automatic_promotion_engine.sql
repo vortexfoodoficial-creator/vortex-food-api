@@ -332,6 +332,12 @@ DECLARE
   v_quote jsonb;
   v_promo jsonb;
   v_items jsonb;
+  v_catalog jsonb;
+  v_item jsonb;
+  v_product_id text;
+  v_qty integer;
+  v_catalog_price numeric(12,2);
+  v_client_price numeric(12,2);
   v_order_id text;
   v_phone text;
   v_subtotal numeric(12,2);
@@ -375,18 +381,50 @@ BEGIN
     RAISE EXCEPTION 'Os itens da venda e do pedido não correspondem.';
   END IF;
 
-  -- O subtotal recebido do navegador nunca é aceito sem conferência com os itens.
-  SELECT round(COALESCE(sum(
-    COALESCE(NULLIF(i.value->>'price', '')::numeric, 0)
-    * COALESCE(NULLIF(i.value->>'qty', '')::integer,
-               NULLIF(i.value->>'quantity', '')::integer, 0)
-  ), 0), 2)
-  INTO v_items_subtotal
-  FROM jsonb_array_elements(v_items) AS i(value);
+  -- Preços de delivery são conferidos no catálogo da própria loja.
+  -- Não basta comparar o subtotal com os preços enviados pelo navegador:
+  -- isso permitiria reduzir o preço de um item e pagar menos pela venda.
+  SELECT data INTO v_catalog
+  FROM public.vortex_store_documents
+  WHERE store_id = p_store_id AND document_key = 'catalog';
+
+  IF jsonb_typeof(v_catalog->'products') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'O catálogo de produtos da loja não está disponível.';
+  END IF;
+
+  v_items_subtotal := 0;
+  FOR v_item IN SELECT value FROM jsonb_array_elements(v_items)
+  LOOP
+    v_product_id := NULLIF(btrim(COALESCE(
+      v_item->>'productId', v_item->>'product_id', v_item->>'id'
+    )), '');
+    v_qty := COALESCE(
+      NULLIF(v_item->>'qty', '')::integer,
+      NULLIF(v_item->>'quantity', '')::integer, 0
+    );
+    v_client_price := NULLIF(v_item->>'price', '')::numeric;
+
+    SELECT NULLIF(product.value->>'price', '')::numeric
+    INTO v_catalog_price
+    FROM jsonb_array_elements(v_catalog->'products') AS product(value)
+    WHERE product.value->>'id' = v_product_id
+      AND COALESCE((product.value->>'active')::boolean, true) IS TRUE
+    LIMIT 1;
+
+    IF v_product_id IS NULL OR v_qty < 1 OR v_qty > 100
+       OR v_catalog_price IS NULL OR v_catalog_price < 0
+       OR v_client_price IS NULL
+       OR round(v_client_price, 2) IS DISTINCT FROM round(v_catalog_price, 2) THEN
+      RAISE EXCEPTION 'Um produto, quantidade ou preço do pedido não corresponde ao catálogo atualizado. Atualize o pedido e tente novamente.';
+    END IF;
+
+    v_items_subtotal := v_items_subtotal + round(v_catalog_price * v_qty, 2);
+  END LOOP;
+  v_items_subtotal := round(v_items_subtotal, 2);
 
   v_subtotal := round(COALESCE(NULLIF(v_sale->>'subtotal', '')::numeric, 0), 2);
   IF v_subtotal <> v_items_subtotal THEN
-    RAISE EXCEPTION 'O subtotal informado não corresponde à soma dos itens do pedido.';
+    RAISE EXCEPTION 'O subtotal informado não corresponde aos preços atuais do catálogo.';
   END IF;
 
   v_phone := regexp_replace(

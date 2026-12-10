@@ -329,9 +329,11 @@
       <div style="font-size:1.05rem;font-weight:bold;margin-bottom:12px;display:flex;justify-content:space-between;"><span id="promotionModalTitle">Nova promoção automática</span><button onclick="closePromotionModal()" style="background:none;border:0;color:var(--text-muted);">✕</button></div>
       <input type="hidden" id="editPromotionId">
       <div class="form-group"><label for="promotionName">Nome da promoção *</label><input id="promotionName" maxlength="80" placeholder="Ex.: Boas-vindas"></div>
-      <div class="form-group"><label for="promotionType">Regra automática *</label><select id="promotionType"><option value="first_purchase">Primeira compra</option><option value="birthday">Aniversário do cliente</option><option value="schedule">Dia e horário (happy hour)</option><option value="minimum_order">Valor mínimo do pedido</option><option value="loyalty">Recompensa por número de pedidos</option><option value="channel">Canal ou tipo de pedido</option></select></div>
+      <div class="form-group"><label for="promotionType">Regra automática *</label><select id="promotionType"><option value="first_purchase">Primeira compra</option><option value="birthday">Aniversário do cliente</option><option value="schedule">Dia e horário (happy hour)</option><option value="minimum_order">Valor mínimo do pedido</option><option value="order_tier">Faixas de valor do pedido</option><option value="quantity_tier">Faixas de quantidade</option><option value="combo">Combo de produtos</option><option value="loyalty">Recompensa por número de pedidos</option><option value="channel">Canal ou tipo de pedido</option></select></div>
       <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="promotionBenefit">Benefício</label><select id="promotionBenefit"><option value="percent">Percentual</option><option value="fixed">Valor fixo</option><option value="free_delivery">Entrega grátis</option><option value="delivery_percent">Desconto percentual na entrega</option><option value="delivery_fixed">Desconto fixo na entrega</option></select></div><div class="form-group" style="flex:1;"><label for="promotionValue">Valor</label><input id="promotionValue" type="number" min="0" step=".01" value="10"></div></div>
       <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="promotionMinOrder">Pedido mínimo (R$)</label><input id="promotionMinOrder" type="number" min="0" step=".01" value="0"></div><div class="form-group" style="flex:1;"><label for="promotionOrderCount">Quantidade de pedidos</label><input id="promotionOrderCount" type="number" min="1" value="5"></div></div>
+      <div class="form-group"><label for="promotionProducts">Produtos do combo (IDs separados por vírgula)</label><input id="promotionProducts" maxlength="500" placeholder="IDs dos produtos que precisam estar no pedido"><small style="color:var(--text-muted);">Usado na regra Combo de produtos. Todos os produtos informados precisam estar no carrinho.</small></div>
+      <div class="form-group"><label for="promotionTiers">Faixas (limite:benefício; separadas por ponto e vírgula)</label><input id="promotionTiers" maxlength="500" placeholder="100:10;150:15;200:20"><small style="color:var(--text-muted);">Em faixas de valor, o limite é em R$. Em quantidade, é o total de unidades. O benefício usa o tipo selecionado acima.</small></div>
       <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="promotionStart">Início</label><input id="promotionStart" type="datetime-local"></div><div class="form-group" style="flex:1;"><label for="promotionEnd">Fim</label><input id="promotionEnd" type="datetime-local"></div></div>
       <div class="form-group"><label for="promotionChannel">Canal</label><select id="promotionChannel"><option value="both">Todos</option><option value="manual">Pedido manual</option><option value="digital">Cardápio digital</option><option value="delivery">Delivery</option><option value="pickup" disabled>Retirada (não disponível)</option></select></div>
       <div class="form-group"><label for="promotionDays">Dias da semana (0 = domingo)</label><input id="promotionDays" placeholder="Ex.: 1,2,3,4,5"></div>
@@ -727,7 +729,7 @@
       const host = document.getElementById('promotionsContainer');
       if (!host) return;
       if (!automaticPromotions.length) { host.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:24px;">Nenhuma promoção automática configurada.</div>'; return; }
-      const labels = {first_purchase:'Primeira compra',birthday:'Aniversário',schedule:'Dia e horário',minimum_order:'Pedido mínimo',loyalty:'Fidelidade por pedidos',channel:'Canal do pedido'};
+      const labels = {first_purchase:'Primeira compra',birthday:'Aniversário',schedule:'Dia e horário',minimum_order:'Pedido mínimo',order_tier:'Faixas de valor',quantity_tier:'Faixas de quantidade',combo:'Combo de produtos',loyalty:'Fidelidade por pedidos',channel:'Canal do pedido'};
       host.innerHTML = automaticPromotions.map(p => {
         const benefit = p.benefit==='free_delivery'?'Entrega grátis':p.benefit==='delivery_percent'?Number(p.value||0)+'% de desconto na entrega':p.benefit==='delivery_fixed'?Number(p.value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+' de desconto na entrega':p.benefit==='percent'?Number(p.value||0)+'%':Number(p.value||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
         return '<div class="coupon-card '+(p.active?'':'inactive')+'"><div><div class="coupon-header"><span class="coupon-code">'+String(p.name||'Promoção').replace(/[&<>"]/g,'')+'</span><span class="coupon-status-badge '+(p.active?'status-active':'status-inactive')+'">'+(p.active?'Ativa':'Inativa')+'</span></div><div class="coupon-details"><div class="coupon-detail-item"><span>Regra:</span><strong>'+(labels[p.type]||p.type)+'</strong></div><div class="coupon-detail-item"><span>Benefício:</span><strong>'+benefit+'</strong></div><div class="coupon-detail-item"><span>Canal:</span><strong>'+p.channel+'</strong></div></div></div><div class="coupon-actions"><button class="btn-action btn-action-secondary" onclick="togglePromotion(\''+p.id+'\')">'+(p.active?'Desativar':'Ativar')+'</button><button class="btn-action btn-action-primary" onclick="editPromotion(\''+p.id+'\')">Editar</button><button class="btn-action btn-action-danger" onclick="deletePromotion(\''+p.id+'\')">🗑️</button></div></div>';
@@ -736,13 +738,15 @@
     function openPromotionModal() {
       document.getElementById('editPromotionId').value = '';
       document.getElementById('promotionModalTitle').innerText = 'Nova promoção automática';
-      ['promotionName','promotionStart','promotionEnd','promotionDays','promotionTimeStart','promotionTimeEnd'].forEach(id => document.getElementById(id).value = '');
+      ['promotionName','promotionStart','promotionEnd','promotionDays','promotionTimeStart','promotionTimeEnd','promotionProducts','promotionTiers'].forEach(id => document.getElementById(id).value = '');
       document.getElementById('promotionType').value = 'first_purchase';
       document.getElementById('promotionBenefit').value = 'percent';
       document.getElementById('promotionValue').value = '10';
       document.getElementById('promotionMinOrder').value = '0';
       document.getElementById('promotionOrderCount').value = '5';
       document.getElementById('promotionChannel').value = 'both';
+      document.getElementById('promotionProducts').value = '';
+      document.getElementById('promotionTiers').value = '';
       document.getElementById('promotionActive').checked = true;
       document.getElementById('promotionModal').classList.add('active');
     }
@@ -764,6 +768,8 @@
       document.getElementById('promotionDays').value=p.days||'';
       document.getElementById('promotionTimeStart').value=p.timeStart||'';
       document.getElementById('promotionTimeEnd').value=p.timeEnd||'';
+      document.getElementById('promotionProducts').value=Array.isArray(p.productIds)?p.productIds.join(','):'';
+      document.getElementById('promotionTiers').value=Array.isArray(p.tiers)?p.tiers.map(t=>String(t.threshold)+':'+String(t.value)).join(';'):'';
       document.getElementById('promotionActive').checked=!!p.active;
     }
     async function persistPromotions() {
@@ -788,6 +794,13 @@
       const days = document.getElementById('promotionDays').value.trim();
       const timeStart = document.getElementById('promotionTimeStart').value;
       const timeEnd = document.getElementById('promotionTimeEnd').value;
+      const productIds = document.getElementById('promotionProducts').value.split(',').map(value=>value.trim()).filter(Boolean);
+      const tiersRaw = document.getElementById('promotionTiers').value.trim();
+      const tierParts = tiersRaw ? tiersRaw.split(';').map(value=>value.trim()).filter(Boolean) : [];
+      const tiers = tierParts.map(part=>{const pair=part.split(':');return {threshold:Number(pair[0]),value:Number(pair[1])};});
+      const tierRequired = ['order_tier','quantity_tier'].includes(type);
+      const invalidTiers = tiersRaw && (tierParts.length===0 || tierParts.some(part=>{const pair=part.split(':');return pair.length!==2 || !Number.isFinite(Number(pair[0])) || Number(pair[0])<=0 || !Number.isFinite(Number(pair[1])) || Number(pair[1])<=0;}));
+      const missingComboProducts = type==='combo' && productIds.length===0;
       const invalidDays = days && days.split(',').some(day => !/^[0-6]$/.test(day.trim()));
       const invalidDateRange = startsAt && endsAt && new Date(endsAt) <= new Date(startsAt);
       const missingSchedule = type === 'schedule' && !days && !timeStart && !timeEnd;
@@ -797,6 +810,7 @@
       const unsupportedPickupChannel = channel === 'pickup';
       if (!name || (benefit !== 'free_delivery' && value <= 0) || minOrder < 0 ||
           missingMinimum || missingSchedule || invalidDays || invalidDateRange ||
+          (tierRequired && (!tiers.length || invalidTiers)) || invalidTiers || missingComboProducts ||
           unsupportedDigitalFreeDelivery || unsupportedPickupChannel) {
         const message = unsupportedDigitalFreeDelivery
           ? 'Descontos na entrega ainda não estão disponíveis no cardápio digital. Selecione apenas Delivery/pedidos manuais.'
@@ -808,7 +822,7 @@
       }
       const item = {
         id: id || 'p_' + Date.now(), name, type, benefit, value, minOrder, orderCount,
-        startsAt, endsAt, channel, days, timeStart, timeEnd,
+        startsAt, endsAt, channel, days, timeStart, timeEnd, productIds, tiers,
         active: document.getElementById('promotionActive').checked
       };
       if (id) automaticPromotions = automaticPromotions.map(p => String(p.id) === String(id) ? { ...p, ...item } : p);

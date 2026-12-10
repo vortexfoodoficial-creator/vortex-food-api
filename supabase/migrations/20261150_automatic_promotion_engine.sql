@@ -201,6 +201,9 @@ BEGIN
         CONTINUE;
       END IF;
       IF v_days = '' AND NULLIF(v_promo->>'timeStart', '') IS NULL
+         AND NULLIF(v_promo->>'timeEnd', '') IS NULL THEN
+        CONTINUE;
+      END IF;
       v_time_start := NULLIF(v_promo->>'timeStart', '')::time;
       v_time_end := NULLIF(v_promo->>'timeEnd', '')::time;
       v_schedule_day := v_day;

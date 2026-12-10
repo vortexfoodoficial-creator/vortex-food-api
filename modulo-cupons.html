@@ -306,6 +306,7 @@
       <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="couponBuyQty">Quantidade X (somente BOGO):</label><input type="number" id="couponBuyQty" min="1" max="99" value="1"></div><div class="form-group" style="flex:1;"><label for="couponGetQty">Unidades grátis / quantidade Y:</label><input type="number" id="couponGetQty" min="1" max="99" value="1"></div></div>
       <div class="form-group"><label for="couponGetDiscount">Desconto no item Y (%; usado no compre X e leve Y):</label><input type="number" id="couponGetDiscount" min="1" max="100" value="100"></div>
       <div style="display:flex;gap:10px;"><div class="form-group" style="flex:1;"><label for="couponPerCustomer">Usos por cliente:</label><input type="number" id="couponPerCustomer" min="1" placeholder="Vazio = ilimitado"></div><div class="form-group" style="flex:1;"><label for="couponStartsAt">Início da validade:</label><input type="datetime-local" id="couponStartsAt"></div></div>
+      <div class="form-group"><label for="couponDays">Dias da semana (0 = domingo; vazio = todos):</label><input type="text" id="couponDays" maxlength="13" placeholder="Ex.: 1,2,3,4,5"></div>
       <div class="form-group"><label for="couponChannels">Canais permitidos:</label><select id="couponChannels" multiple size="2"><option value="manual" selected>Pedidos manuais</option><option value="digital" selected>Cardápio digital</option></select></div>
       <div class="form-group"><label><input type="checkbox" id="couponStackable" style="width:auto;margin-right:8px;">Permitir combinar com desconto pré-existente na entrega</label></div>
       <div class="form-group"><label for="couponExpiration">Validade / Expiração:</label><input type="datetime-local" id="couponExpiration"></div>
@@ -550,6 +551,7 @@
       document.getElementById('couponGetDiscount').value = '100';
       document.getElementById('couponPerCustomer').value = '';
       document.getElementById('couponStartsAt').value = '';
+      document.getElementById('couponDays').value = '';
       Array.from(document.getElementById('couponChannels').options).forEach(option => option.selected = true);
       document.getElementById('couponStackable').checked = false;
       document.getElementById('couponStatus').value = 'active';
@@ -574,6 +576,8 @@
       const getDiscount = Math.min(100, Math.max(1, parseFloat(document.getElementById('couponGetDiscount').value) || 100));
       const perCustomerLimit = parseInt(document.getElementById('couponPerCustomer').value) || null;
       const startsAt = document.getElementById('couponStartsAt').value || null;
+      const days = document.getElementById('couponDays').value.trim();
+      const invalidDays = days && days.split(',').some(day => !/^[0-6]$/.test(day.trim()));
       const selectedChannels = Array.from(document.getElementById('couponChannels').selectedOptions).map(option => option.value);
       const channels = selectedChannels;
       const stackable = document.getElementById('couponStackable').checked;
@@ -587,7 +591,7 @@
       const invalidDateRange = startsAt && expiration && new Date(expiration) <= new Date(startsAt);
       const deliveryDiscountType = ['free_delivery','delivery_percent','delivery_fixed'].includes(type);
       const unsupportedDigitalFreeDelivery = deliveryDiscountType && channels.includes('digital');
-      if (!code || channels.length === 0 || (requiresValue && value <= 0) || invalidLimits || invalidDateRange ||
+      if (!code || channels.length === 0 || (requiresValue && value <= 0) || invalidLimits || invalidDateRange || invalidDays ||
           unsupportedDigitalFreeDelivery ||
           (type === 'product_discount' && !productId) ||
           (type === 'category_discount' && !categoryName) ||
@@ -627,6 +631,7 @@
           c.getDiscount = getDiscount;
           c.perCustomerLimit = perCustomerLimit;
           c.startsAt = startsAt;
+          c.days = days;
           c.channels = channels;
           c.stackable = stackable;
           c.status = status;
@@ -640,7 +645,7 @@
           id: 'c_' + Date.now(),
           code, type, value, minOrder, maxUses, usedCount: 0, expiration,
           productId, categoryName, freeProductId, buyQty, getQty, getDiscount,
-          perCustomerLimit, startsAt, channels,
+          perCustomerLimit, startsAt, days, channels,
           stackable, status
         });
       }
@@ -679,6 +684,7 @@
       document.getElementById('couponGetDiscount').value = c.getDiscount || 100;
       document.getElementById('couponPerCustomer').value = c.perCustomerLimit || '';
       document.getElementById('couponStartsAt').value = c.startsAt || '';
+      document.getElementById('couponDays').value = c.days || '';
       Array.from(document.getElementById('couponChannels').options).forEach(option => option.selected = (c.channels || ['manual','digital']).includes(option.value));
       document.getElementById('couponStackable').checked = !!c.stackable;
       document.getElementById('couponStatus').value = c.status;

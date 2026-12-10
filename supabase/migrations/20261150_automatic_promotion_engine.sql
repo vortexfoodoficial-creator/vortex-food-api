@@ -69,13 +69,11 @@ DECLARE
   v_start timestamp;
   v_end timestamp;
   v_order_id text := NULLIF(btrim(COALESCE(p_order_id, '')), '');
-  v_product_ids jsonb;
   v_promotion_metric numeric(12,2);
   v_tier jsonb;
   v_tier_threshold numeric(12,2);
   v_tier_discount_value numeric(12,2);
   v_best_tier_threshold numeric(12,2);
-  v_quantity_total integer;
 BEGIN
   IF p_store_id IS NULL OR jsonb_typeof(p_items) IS DISTINCT FROM 'array'
      OR p_channel NOT IN ('manual', 'digital') THEN
@@ -228,8 +226,10 @@ BEGIN
         CONTINUE;
       END IF;
     ELSIF v_type = 'combo' THEN
-      IF jsonb_typeof(v_promo->'productIds') IS DISTINCT FROM 'array'
-         OR jsonb_array_length(v_promo->'productIds') = 0 THEN
+      IF jsonb_typeof(v_promo->'productIds') IS DISTINCT FROM 'array' THEN
+        CONTINUE;
+      END IF;
+      IF jsonb_array_length(v_promo->'productIds') = 0 THEN
         CONTINUE;
       END IF;
       IF EXISTS (

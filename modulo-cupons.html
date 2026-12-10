@@ -801,6 +801,7 @@
       const tierRequired = ['order_tier','quantity_tier'].includes(type);
       const invalidTiers = tiersRaw && (tierParts.length===0 || tierParts.some(part=>{const pair=part.split(':');return pair.length!==2 || !Number.isFinite(Number(pair[0])) || Number(pair[0])<=0 || !Number.isFinite(Number(pair[1])) || Number(pair[1])<=0;}));
       const missingComboProducts = type==='combo' && productIds.length===0;
+      const requiresSingleValue = benefit !== 'free_delivery' && !tierRequired;
       const invalidDays = days && days.split(',').some(day => !/^[0-6]$/.test(day.trim()));
       const invalidDateRange = startsAt && endsAt && new Date(endsAt) <= new Date(startsAt);
       const missingSchedule = type === 'schedule' && !days && !timeStart && !timeEnd;
@@ -808,7 +809,7 @@
       const deliveryBenefit = ['free_delivery','delivery_percent','delivery_fixed'].includes(benefit);
       const unsupportedDigitalFreeDelivery = deliveryBenefit && ['digital', 'both'].includes(channel);
       const unsupportedPickupChannel = channel === 'pickup';
-      if (!name || (benefit !== 'free_delivery' && value <= 0) || minOrder < 0 ||
+      if (!name || (requiresSingleValue && value <= 0) || minOrder < 0 ||
           missingMinimum || missingSchedule || invalidDays || invalidDateRange ||
           (tierRequired && (!tiers.length || invalidTiers)) || invalidTiers || missingComboProducts ||
           unsupportedDigitalFreeDelivery || unsupportedPickupChannel) {

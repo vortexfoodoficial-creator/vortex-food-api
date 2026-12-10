@@ -445,7 +445,13 @@
       }
     }
 
-    function formatFloatToCurrency(num) {
+    function isSaleCancelledOrReversed(s) {
+  const status = String(s?.status || '').toLowerCase();
+  const financialStatus = String(s?.financial_status || s?.financialStatus || '').toLowerCase();
+  return status === 'cancelled' || status === 'canceled' || financialStatus === 'reversed';
+}
+
+function formatFloatToCurrency(num) {
       return (num || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
@@ -665,7 +671,7 @@
 
       sales.forEach(s => {
         let val = parseFloat(s.total) || 0;
-        if (s.status === 'cancelled') {
+        if (isSaleCancelledOrReversed(s)) {
           totalCancels += val;
         } else {
           const deliveryFee = Number(s.deliveryFee ?? s.delivery_fee ?? 0) || 0;
@@ -810,7 +816,7 @@
     function renderHourlySales(sales) {
       let hourlyMap = {};
       sales.forEach(s => {
-        if (s.status !== 'cancelled') {
+        if (!isSaleCancelledOrReversed(s)) {
           let hour = s.time ? s.time.split(':')[0] + ':00' : '12:00';
           if (!hourlyMap[hour]) hourlyMap[hour] = { count: 0, total: 0 };
           hourlyMap[hour].count += 1;
@@ -841,7 +847,7 @@
     function renderCategorySales(sales) {
       let catMap = {};
       sales.forEach(s => {
-        if (s.status !== 'cancelled' && s.items && Array.isArray(s.items)) {
+        if (!isSaleCancelledOrReversed(s) && s.items && Array.isArray(s.items)) {
           s.items.forEach(i => {
             let cat = i.category || 'Geral / Lanches';
             if (!catMap[cat]) catMap[cat] = { qty: 0, total: 0 };
@@ -874,7 +880,7 @@
     function renderProductsPerformance(sales) {
       const prodMap = {};
       sales.forEach(s => {
-        if (s.status !== 'cancelled' && Array.isArray(s.items)) {
+        if (!isSaleCancelledOrReversed(s) && Array.isArray(s.items)) {
           s.items.forEach(item => {
             const name = item.name || item.title || 'Produto sem nome';
             const qty = Number(item.qty || item.quantity || 1) || 1;
@@ -928,7 +934,7 @@
       let teamMap = {};
 
       sales.forEach(s => {
-        if (s.status !== 'cancelled') {
+        if (!isSaleCancelledOrReversed(s)) {
           let op = s.operator || 'Caixa Central';
           if (!teamMap[op]) teamMap[op] = { role: 'Operador / Caixa', count: 0, total: 0 };
           teamMap[op].count += 1;

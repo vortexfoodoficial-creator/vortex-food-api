@@ -182,7 +182,7 @@ BEGIN
       CONTINUE;
     ELSIF v_type = 'loyalty' THEN
       v_order_count := greatest(1, COALESCE(NULLIF(v_promo->>'orderCount', '')::integer, 1));
-      IF v_previous_orders <= 0 OR mod(v_previous_orders, v_order_count) <> 0 THEN
+      IF mod(v_previous_orders + 1, v_order_count) <> 0 THEN
         CONTINUE;
       END IF;
     ELSIF v_type = 'schedule' THEN

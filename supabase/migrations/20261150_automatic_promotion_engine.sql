@@ -196,10 +196,11 @@ BEGIN
       -- Uma configuração de dias malformada não pode derrubar o checkout inteiro.
       IF v_days <> '' AND EXISTS (
         SELECT 1 FROM regexp_split_to_table(v_days, ',') AS configured_day(value)
-        WHERE btrim(configured_day.value) !~ '^[0-6]
-         AND NULLIF(v_promo->>'timeEnd', '') IS NULL THEN
+        WHERE btrim(configured_day.value) !~ '^[0-6]$'
+      ) THEN
         CONTINUE;
       END IF;
+      IF v_days = '' AND NULLIF(v_promo->>'timeStart', '') IS NULL
       v_time_start := NULLIF(v_promo->>'timeStart', '')::time;
       v_time_end := NULLIF(v_promo->>'timeEnd', '')::time;
       v_schedule_day := v_day;

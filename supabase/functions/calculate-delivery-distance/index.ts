@@ -917,8 +917,10 @@ Deno.serve(async (req: Request) => {
         });
       }
 
+      const freeDeliveryMinRaw = cleanAddress(settings.freeDeliveryMin);
       const freeDeliveryMin = parseMoney(settings.freeDeliveryMin);
-      const freeBySetting = settings.freeDelivery === true &&
+      const freeDeliveryMinValid = !freeDeliveryMinRaw || freeDeliveryMin != null;
+      const freeBySetting = settings.freeDelivery === true && freeDeliveryMinValid &&
         (freeDeliveryMin == null || subtotal >= freeDeliveryMin);
       const deliveryDiscount = freeBySetting ? deliveryFee : 0;
       const savedQuoteId = await persistQuote("ready", deliveryFee, deliveryDiscount, courierDue, distanceKm);

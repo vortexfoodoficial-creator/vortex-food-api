@@ -80,6 +80,9 @@ BEGIN
   END IF;
 
   v_phone_digits := regexp_replace(COALESCE(p_client_phone, ''), '\D', '', 'g');
+  IF length(v_phone_digits) IN (12, 13) AND left(v_phone_digits, 2) = '55' THEN
+    v_phone_digits := substr(v_phone_digits, 3);
+  END IF;
   v_address := regexp_replace(btrim(COALESCE(p_address, '')), '[[:space:]]+', ' ', 'g');
 
   IF jsonb_typeof(p_items) IS DISTINCT FROM 'array' THEN

@@ -243,7 +243,7 @@
     <div class="card-box" style="margin-top:18px;">
       <div class="card-title"><span>⚡ Promoções Automáticas</span><button class="btn-action btn-action-primary" style="width:auto;padding:8px 14px;" onclick="openPromotionModal()">➕ Nova Promoção</button></div>
       <p style="color:var(--text-muted);font-size:.82rem;margin:0 0 12px;">Configure regras de primeira compra, aniversário, horário, pedido mínimo, fidelidade e canal. As regras ficam salvas por estabelecimento.</p>
-      <p style="font-size:.78rem;color:var(--warning);margin:0 0 12px;">Promoções são avaliadas no servidor no delivery manual e no cardápio digital. Retirada, PDV e mesas ainda não usam este motor. Se várias forem elegíveis, aplica-se a de maior economia; cupons digitados têm prioridade e não acumulam. Descontos na taxa de entrega ainda não estão disponíveis no cardápio digital, pois esse fluxo não calcula a taxa.</p>
+      <p style="font-size:.78rem;color:var(--warning);margin:0 0 12px;">Promoções são avaliadas no servidor no delivery manual e no cardápio digital. Retirada, PDV e mesas ainda não usam este motor. Se várias forem elegíveis, aplica-se a de maior economia; cupons digitados têm prioridade e não acumulam. Descontos na entrega no cardápio digital usam cotação validada no servidor antes da confirmação.</p>
       <div class="coupons-grid" id="promotionsContainer"></div>
     </div>
   </main>
@@ -592,18 +592,14 @@
         (perCustomerLimit !== null && perCustomerLimit < 1);
       const invalidDateRange = startsAt && expiration && new Date(expiration) <= new Date(startsAt);
       const deliveryDiscountType = ['free_delivery','delivery_percent','delivery_fixed'].includes(type);
-      const unsupportedDigitalFreeDelivery = deliveryDiscountType && channels.includes('digital');
       if (!code || channels.length === 0 || (requiresValue && value <= 0) || invalidLimits || invalidDateRange || invalidDays ||
-          unsupportedDigitalFreeDelivery ||
           (type === 'product_discount' && !productId) ||
           (type === 'category_discount' && !categoryName) ||
           (type === 'free_product' && !freeProductId) ||
           (type === 'bogo' && (!productId || !freeProductId))) {
-        const message = unsupportedDigitalFreeDelivery
-          ? 'Benefícios de desconto na entrega ainda não estão disponíveis no cardápio digital. Desmarque esse canal e mantenha o cupom nos pedidos manuais.'
-          : channels.length === 0
-            ? 'Selecione pelo menos um canal para este cupom.'
-            : 'Confira o código, os valores mínimos, os limites de uso, a validade e os produtos exigidos pelo benefício.';
+        const message = channels.length === 0
+          ? 'Selecione pelo menos um canal para este cupom.'
+          : 'Confira o código, os valores mínimos, os limites de uso, a validade e os produtos exigidos pelo benefício.';
         showNoticeModal('Atenção', message, '⚠️');
         return;
       }
@@ -810,17 +806,14 @@
       const missingSchedule = type === 'schedule' && !days && !timeStart && !timeEnd;
       const missingMinimum = type === 'minimum_order' && minOrder <= 0;
       const deliveryBenefit = ['free_delivery','delivery_percent','delivery_fixed'].includes(benefit);
-      const unsupportedDigitalFreeDelivery = deliveryBenefit && ['digital', 'both'].includes(channel);
       const unsupportedPickupChannel = channel === 'pickup';
       if (!name || (requiresSingleValue && value <= 0) || minOrder < 0 ||
           missingMinimum || missingSchedule || invalidDays || invalidDateRange ||
           (tierRequired && (!tiers.length || invalidTiers)) || invalidTiers || missingComboProducts ||
-          unsupportedDigitalFreeDelivery || unsupportedPickupChannel) {
-        const message = unsupportedDigitalFreeDelivery
-          ? 'Descontos na entrega ainda não estão disponíveis no cardápio digital. Selecione apenas Delivery/pedidos manuais.'
-          : unsupportedPickupChannel
-            ? 'Promoções automáticas para retirada ainda não estão conectadas. Escolha um canal disponível.'
-            : 'Confira o nome, benefício, pedido mínimo, dias da semana e período de validade da promoção.';
+          unsupportedPickupChannel) {
+        const message = unsupportedPickupChannel
+          ? 'Promoções automáticas para retirada ainda não estão conectadas. Escolha um canal disponível.'
+          : 'Confira o nome, benefício, pedido mínimo, dias da semana e período de validade da promoção.';
         showNoticeModal('Confira os dados', message, '⚠️');
         return;
       }

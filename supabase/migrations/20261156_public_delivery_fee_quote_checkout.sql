@@ -133,19 +133,41 @@ BEGIN
       RAISE EXCEPTION 'O registro da promoção deste pedido não foi encontrado.';
     END IF;
 
+    IF p_delivery_quote_id IS NULL THEN
+      RAISE EXCEPTION 'Calcule novamente a taxa de entrega antes de consultar o pedido anterior.';
+    END IF;
+
     SELECT * INTO v_quote_row
     FROM public.vortex_delivery_fee_quotes
-    WHERE store_id = p_store_id
-      AND order_id = v_order_id
+    WHERE id = p_delivery_quote_id
+      AND store_id = p_store_id
       AND quote_channel = 'public'
+      AND user_id IS NULL
       AND public_request_id = p_request_id
       AND customer_phone_hash = encode(digest(v_phone_digits, 'sha256'), 'hex')
       AND items_hash = v_items_hash
       AND address_hash = encode(digest(v_address, 'sha256'), 'hex')
-      AND consumed_at IS NOT NULL;
+      AND quote_status = 'ready'
+      AND (
+        (order_id = v_order_id AND consumed_at IS NOT NULL)
+        OR (order_id IS NULL AND consumed_at IS NULL AND expires_at > now())
+      )
+    FOR UPDATE;
 
-    IF NOT FOUND THEN
-      RAISE EXCEPTION 'Não foi possível validar os dados deste pedido anterior.';
+    IF NOT FOUND OR round(v_quote_row.subtotal, 2) IS DISTINCT FROM round(v_sale.subtotal, 2) THEN
+      RAISE EXCEPTION 'Não foi possível validar a cotação deste pedido anterior. Calcule a entrega novamente.';
+    END IF;
+
+    IF v_quote_row.order_id IS NULL THEN
+      UPDATE public.vortex_delivery_fee_quotes
+      SET consumed_at = now(), order_id = v_order_id
+      WHERE id = p_delivery_quote_id
+        AND store_id = p_store_id
+        AND public_request_id = p_request_id
+        AND consumed_at IS NULL;
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'Esta cotação já foi utilizada em outro pedido.';
+      END IF;
     END IF;
 
     IF jsonb_array_length(p_items) <> jsonb_array_length(v_order.items)
@@ -184,10 +206,6 @@ BEGIN
       'promotion_id', v_sale.promotion_id,
       'promotion_name', v_sale.promotion_name
     );
-  END IF;
-
-  IF p_delivery_quote_id IS NULL THEN
-    RAISE EXCEPTION 'A taxa de entrega ainda não foi calculada. Atualize o endereço e tente novamente.';
   END IF;
 
   SELECT * INTO v_quote_row

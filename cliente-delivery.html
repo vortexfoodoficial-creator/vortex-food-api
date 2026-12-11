@@ -5,7 +5,7 @@
 </style></head><body>
 <header><h2 id="store">Cardápio Digital</h2><p>Faça seu pedido para entrega</p></header><p id="status" style="text-align:center;padding:20px">Carregando cardápio...</p>
 <main id="app" style="display:none"><section class="panel"><h3>Produtos</h3><div id="products"></div></section><section class="panel"><h3>Seu pedido</h3><div id="cart"></div><label>Cupom de desconto<input id="coupon" maxlength="40" placeholder="Digite seu cupom" style="text-transform:uppercase" autocomplete="off"></label><p style="font-size:11px;color:#94a3b8;margin:4px 0 10px">O cupom será validado ao confirmar o pedido.</p><h3 id="total">R$ 0,00</h3><h3>Entrega</h3>
-<label>Nome *<input id="name" maxlength="80"></label><label>WhatsApp *<input id="phone" maxlength="20"></label><label>CEP (opcional)<input id="cep" maxlength="9" inputmode="numeric" placeholder="00000-000" oninput="maskCep(this)"></label><label>Rua *<input id="street" maxlength="120"></label><label>Número *<input id="number" maxlength="15"></label><label>Bairro *<input id="neighborhood" maxlength="80"></label><label>Complemento<input id="complement" maxlength="100"></label><label>Observação<textarea id="obs" maxlength="500"></textarea></label>
+<label>Nome *<input id="name" maxlength="80"></label><label>WhatsApp *<input id="phone" maxlength="20"></label><label>CEP (opcional)<input id="cep" maxlength="9" inputmode="numeric" placeholder="00000-000" oninput="maskCep(this)"></label><label>Rua *<input id="street" maxlength="120"></label><label>Número *<input id="number" maxlength="15"></label><label>Bairro *<input id="neighborhood" maxlength="80"></label><label>Complemento<input id="complement" maxlength="100"></label><div style="margin-top:12px;padding:12px;background:#0f172a;border:1px solid #475569;border-radius:10px"><button type="button" id="quoteButton" onclick="quoteDelivery()">Calcular taxa de entrega</button><p id="deliveryQuoteSummary" style="font-size:13px;color:#cbd5e1;margin:8px 0 0">Informe o endereço e o WhatsApp para calcular a entrega antes de confirmar.</p></div><label>Observação<textarea id="obs" maxlength="500"></textarea></label>
 <label>Pagamento<select id="payment"><option>Pix</option><option>Cartão de Débito</option><option>Cartão de Crédito</option><option>Dinheiro</option></select></label><label id="cashlabel" style="display:none">Troco para<input id="cash" type="number" min="0" step=".01"></label><p style="font-size:12px;color:#94a3b8;line-height:1.45">O pagamento é combinado diretamente com o estabelecimento ou entregador. Este cardápio não realiza cobranças online.</p><button id="send" class="green" onclick="sendOrder()">Confirmar pedido</button></section></main>
 <section id="done" class="panel"><h2>Pedido realizado!</h2><p id="order"></p><p>Seu código de confirmação da entrega:</p><div id="code" class="code"></div><p>Guarde este código e informe ao entregador somente quando ele estiver entregando seu pedido. Não compartilhe antes.</p><button onclick="copyCode()">Copiar código</button><p id="copymsg"></p><p id="storeContact" style="margin-top:16px"></p></section>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script>
@@ -13,7 +13,7 @@ const supabaseClient=window.supabase.createClient('https://oasxlmfwkkubabyvqama.
 const storeId=new URLSearchParams(window.location.search).get('loja');
 function makeRequestId(){return (window.crypto&&crypto.randomUUID)?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,ch=>{const n=Math.random()*16|0;return(ch==='x'?n:(n&3|8)).toString(16);});}
 const requestStorageKey='vortex_delivery_pending_'+storeId;
-let products=[],cart=[],storeWhatsapp='',requestId='';
+let products=[],cart=[],storeWhatsapp='',requestId='',deliveryQuote=null;
 const el=id=>document.getElementById(id);
 function getDeliveryRequestId(payload){
  const fingerprint=JSON.stringify(payload);
@@ -28,15 +28,19 @@ function getDeliveryRequestId(payload){
 const money=n=>(Number(n)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const safe=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function maskCep(input){const digits=String(input.value||'').replace(/\D/g,'').slice(0,8);input.value=digits.length>5?digits.slice(0,5)+'-'+digits.slice(5):digits;}
-el('payment').addEventListener('change',()=>{el('cashlabel').style.display=el('payment').value==='Dinheiro'?'block':'none';});
+el('payment').addEventListener('change',()=>{el('cashlabel').style.display=el('payment').value==='Dinheiro'?'block':'none';invalidateDeliveryQuote();});
+['name','phone','cep','street','number','neighborhood','complement','obs','cash','coupon'].forEach(id=>{
+ el(id).addEventListener('input',invalidateDeliveryQuote);
+ el(id).addEventListener('change',invalidateDeliveryQuote);
+});
 function render(){
  el('products').innerHTML=products.map((p,i)=>'<div class="item">'+(p.image&&(/^https?:/i.test(p.image)||/^data:image\//i.test(p.image))?'<img src="'+safe(p.image)+'" alt="'+safe(p.name)+'">':'')+'<div class="item-info"><b>'+safe(p.name)+'</b>'+(p.description?'<div class="item-desc">'+safe(p.description)+'</div>':'')+'<div style="margin-top:6px;color:#22c55e;font-weight:bold">'+money(p.price)+'</div></div><button type="button" onclick="addProduct('+i+')">Adicionar</button></div>').join('');
  el('cart').innerHTML=cart.map((p,i)=>'<div class="cartrow"><span>'+p.qty+'x '+safe(p.name)+' — '+money(p.price*p.qty)+'</span><span><button type="button" onclick="changeQuantity('+i+',-1)">−</button> <button type="button" onclick="changeQuantity('+i+',1)">+</button></span></div>').join('')||'Carrinho vazio';
  el('total').textContent=money(cart.reduce((sum,p)=>sum+p.qty*p.price,0));
- el('send').disabled=!cart.length;
+ el('send').disabled=!cart.length||!deliveryQuote;el('quoteButton').disabled=!cart.length;
 }
-function addProduct(i){const p=products[i];if(!p)return;const item=cart.find(x=>String(x.id)===String(p.id));if(item)item.qty=Math.min(30,item.qty+1);else cart.push({id:String(p.id),name:p.name,price:Number(p.price),qty:1});render();}
-function changeQuantity(i,delta){if(!cart[i])return;cart[i].qty+=delta;if(cart[i].qty<=0)cart.splice(i,1);if(cart[i]&&cart[i].qty>30)cart[i].qty=30;render();}
+function addProduct(i){invalidateDeliveryQuote();const p=products[i];if(!p)return;const item=cart.find(x=>String(x.id)===String(p.id));if(item)item.qty=Math.min(30,item.qty+1);else cart.push({id:String(p.id),name:p.name,price:Number(p.price),qty:1});render();}
+function changeQuantity(i,delta){if(!cart[i])return;invalidateDeliveryQuote();cart[i].qty+=delta;if(cart[i].qty<=0)cart.splice(i,1);if(cart[i]&&cart[i].qty>30)cart[i].qty=30;render();}
 async function loadMenu(){
  if(!/^[0-9a-f-]{36}$/i.test(storeId||'')){el('status').textContent='Link do estabelecimento inválido.';return;}
  try{
@@ -49,21 +53,61 @@ async function loadMenu(){
   el('status').style.display='none';el('app').style.display='grid';render();
  }catch(error){el('status').textContent=error.message||'Não foi possível carregar o cardápio.';}
 }
-async function sendOrder(){
- if(!cart.length||el('send').disabled)return;
+function collectCheckout(){
  const name=el('name').value.trim(),phone=el('phone').value.trim(),cep=el('cep').value.trim(),street=el('street').value.trim(),number=el('number').value.trim(),neighborhood=el('neighborhood').value.trim(),payment=el('payment').value;
- const total=cart.reduce((sum,p)=>sum+p.qty*p.price,0),cash=Number(el('cash').value)||0,couponCode=String(el('coupon').value||'').trim().toUpperCase();
- if(!name||!phone||!street||!number||!neighborhood){alert('Preencha nome, WhatsApp, rua, número e bairro.');return;}
-
+ const cash=Number(el('cash').value)||0,couponCode=String(el('coupon').value||'').trim().toUpperCase();
  const address=street+', Nº '+number+' - '+neighborhood+(cep?' | CEP: '+cep:'')+(el('complement').value.trim()?' - '+el('complement').value.trim():'');
  const requestItems=cart.map(p=>({id:p.id,qty:p.qty}));
- requestId=getDeliveryRequestId({name,phone,address,payment,cash,couponCode,observation:el('obs').value.trim(),items:requestItems});
+ const payload={name,phone,address,payment,cash,couponCode,observation:el('obs').value.trim(),items:requestItems};
+ return {name,phone,neighborhood,payment,cash,couponCode,address,requestItems,payload,fingerprint:JSON.stringify(payload)};
+}
+function invalidateDeliveryQuote(){
+ deliveryQuote=null;
+ if(el('deliveryQuoteSummary'))el('deliveryQuoteSummary').textContent='Dados do pedido alterados. Calcule novamente a taxa de entrega.';
+ if(el('send'))el('send').disabled=true;
+}
+async function quoteDelivery(){
+ if(!cart.length)return;
+ const form=collectCheckout();
+ if(!form.name||!form.phone||!el('street').value.trim()||!el('number').value.trim()||!form.neighborhood){alert('Preencha nome, WhatsApp, rua, número e bairro antes de calcular a entrega.');return;}
+ requestId=getDeliveryRequestId(form.payload);
+ el('quoteButton').disabled=true;el('quoteButton').textContent='Calculando entrega...';
+ el('deliveryQuoteSummary').textContent='Calculando a rota e validando a taxa...';
+ try{
+  const result=await supabaseClient.functions.invoke('calculate-delivery-distance',{body:{
+   action:'quote_public_customer_fee',store_id:storeId,customer_phone:form.phone,
+   address:form.address,neighborhood:form.neighborhood,items:form.requestItems,
+   request_id:requestId
+  }});
+  if(result.error)throw result.error;
+  const data=result.data;
+  if(!data||data.success!==true||!data.quote_id)throw new Error(data?.message||'Não foi possível calcular uma taxa válida para este endereço.');
+  deliveryQuote={quoteId:data.quote_id,requestId,fingerprint:form.fingerprint,deliveryFee:Number(data.delivery_fee)||0,deliveryDiscount:Number(data.delivery_discount)||0,customerCharge:Number(data.customer_delivery_charge)||0,subtotal:Number(data.subtotal)||0};
+  el('deliveryQuoteSummary').textContent='Taxa: '+money(deliveryQuote.deliveryFee)+(deliveryQuote.deliveryDiscount>0?' · desconto na entrega: '+money(deliveryQuote.deliveryDiscount):'')+' · você paga de entrega: '+money(deliveryQuote.customerCharge)+'. Cotação válida por 10 minutos.';
+  el('send').disabled=false;
+ }catch(error){
+  deliveryQuote=null;
+  el('deliveryQuoteSummary').textContent=error.message||'Não foi possível calcular a entrega. Confira o endereço e tente novamente.';
+  el('send').disabled=true;
+ }finally{
+  el('quoteButton').disabled=!cart.length;el('quoteButton').textContent='Calcular taxa de entrega';
+ }
+}
+async function sendOrder(){
+ if(!cart.length||el('send').disabled)return;
+ const form=collectCheckout();
+ if(!form.name||!form.phone||!el('street').value.trim()||!el('number').value.trim()||!form.neighborhood){alert('Preencha nome, WhatsApp, rua, número e bairro.');return;}
+ if(!deliveryQuote||deliveryQuote.fingerprint!==form.fingerprint){alert('Calcule novamente a taxa de entrega antes de confirmar o pedido.');invalidateDeliveryQuote();return;}
+ const {name,phone,payment,cash,couponCode,address,requestItems}=form;
+ requestId=getDeliveryRequestId(form.payload);
+ if(requestId!==deliveryQuote.requestId){alert('Os dados do pedido mudaram. Calcule novamente a entrega.');invalidateDeliveryQuote();return;}
  el('send').disabled=true;el('send').textContent='Enviando pedido...';
  try{
   const result=await supabaseClient.rpc('rpc_create_public_delivery_order',{
    p_store_id:storeId,p_client_name:name,p_client_phone:phone,p_address:address,p_payment:payment,
-   p_cash_given:cash,p_observation:el('obs').value.trim(),
-   p_items:requestItems,p_request_id:requestId,p_coupon_code:couponCode||null
+   p_cash_given:cash,p_observation:form.payload.observation,
+   p_items:requestItems,p_request_id:requestId,p_coupon_code:couponCode||null,
+   p_delivery_quote_id:deliveryQuote.quoteId
   });
   if(result.error)throw result.error;
   const data=result.data;

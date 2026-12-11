@@ -117,7 +117,7 @@ BEGIN
     SELECT count(*) INTO v_previous_orders
     FROM public.vortex_sales_history AS s
     CROSS JOIN LATERAL (
-      SELECT regexp_replace(COALESCE(s.customer_phone, ''), '\D', '', 'g') AS digits
+      SELECT regexp_replace(COALESCE(NULLIF(s.customer_phone, ''), NULLIF(split_part(split_part(COALESCE(s.client, ''), '(', 2), ')', 1), '')), '\D', '', 'g') AS digits
     ) AS phone
     WHERE s.store_id = p_store_id
       AND CASE

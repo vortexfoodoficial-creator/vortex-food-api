@@ -275,7 +275,101 @@ ALTER TABLE public.vortex_delivery_fee_quotes
     OR
     (quote_channel = 'public' AND user_id IS NULL
       AND public_request_id IS NOT NULL
-      AND customer_phone_hash ~ '^[0-9a-f]{64})
+      AND customer_phone_hash ~ '^[0-9a-f]{64}
+  );
+
+CREATE INDEX IF NOT EXISTS idx_vortex_delivery_fee_quotes_public_request
+  ON public.vortex_delivery_fee_quotes (store_id, public_request_id)
+  WHERE quote_channel = 'public';
+
+-- A Edge Function usa esta RPC com service_role; o navegador não recebe
+-- permissão para consultar nem alterar a tabela interna de rate limit.
+CREATE OR REPLACE FUNCTION public.rpc_allow_public_delivery_fee_quote(
+  p_store_id uuid,
+  p_customer_phone_hash text
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+BEGIN
+  IF p_store_id IS NULL
+     OR p_customer_phone_hash !~ '^[0-9a-f]{64}
+     OR NOT public.rpc_get_public_delivery_enabled(p_store_id) THEN
+    RETURN false;
+  END IF;
+
+  RETURN public.vortex_public_rate_limit_allow(
+    p_store_id, 'delivery-fee-quote:store', 300, 60
+  ) AND public.vortex_public_rate_limit_allow(
+    p_store_id, 'delivery-fee-quote:phone:' || p_customer_phone_hash, 5, 60
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.rpc_allow_public_delivery_fee_quote(uuid, text)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rpc_allow_public_delivery_fee_quote(uuid, text)
+  TO service_role;
+
+COMMIT;)
+  );
+
+CREATE INDEX IF NOT EXISTS idx_vortex_delivery_fee_quotes_public_request
+  ON public.vortex_delivery_fee_quotes (store_id, public_request_id)
+  WHERE quote_channel = 'public';
+
+-- A Edge Function usa esta RPC com service_role; o navegador não recebe
+-- permissão para consultar nem alterar a tabela interna de rate limit.
+CREATE OR REPLACE FUNCTION public.rpc_allow_public_delivery_fee_quote(
+  p_store_id uuid,
+  p_customer_phone_hash text
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+BEGIN
+  IF p_store_id IS NULL
+     OR p_customer_phone_hash !~ '^[0-9a-f]{64}
+     OR NOT public.rpc_get_public_delivery_enabled(p_store_id) THEN
+    RETURN false;
+  END IF;
+
+  RETURN public.vortex_public_rate_limit_allow(
+    p_store_id, 'delivery-fee-quote:store', 300, 60
+  ) AND public.vortex_public_rate_limit_allow(
+    p_store_id, 'delivery-fee-quote:phone:' || p_customer_phone_hash, 5, 60
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.rpc_allow_public_delivery_fee_quote(uuid, text)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rpc_allow_public_delivery_fee_quote(uuid, text)
+  TO service_role;
+
+COMMIT;
+     OR NOT public.rpc_get_public_delivery_enabled(p_store_id) THEN
+    RETURN false;
+  END IF;
+
+  RETURN public.vortex_public_rate_limit_allow(
+    p_store_id, 'delivery-fee-quote:store', 300, 60
+  ) AND public.vortex_public_rate_limit_allow(
+    p_store_id, 'delivery-fee-quote:phone:' || p_customer_phone_hash, 5, 60
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.rpc_allow_public_delivery_fee_quote(uuid, text)
+  FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.rpc_allow_public_delivery_fee_quote(uuid, text)
+  TO service_role;
+
+COMMIT;)
   );
 
 CREATE INDEX IF NOT EXISTS idx_vortex_delivery_fee_quotes_public_request

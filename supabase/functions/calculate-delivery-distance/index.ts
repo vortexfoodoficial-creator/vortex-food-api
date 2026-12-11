@@ -661,7 +661,7 @@ Deno.serve(async (req: Request) => {
           phoneDigits = phoneDigits.slice(2);
         }
         if (!/^[0-9a-f-]{36}$/i.test(publicRequestId)
-          || phoneDigits.length < 10 || phoneDigits.length > 13
+          || phoneDigits.length < 10 || phoneDigits.length > 11
           || !address || address.length > 500) {
           return respond(400, { error: "Informe um endereço, telefone e identificador válidos para cotar a entrega." });
         }

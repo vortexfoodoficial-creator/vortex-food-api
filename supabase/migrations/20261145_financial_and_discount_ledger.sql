@@ -23,7 +23,9 @@ ALTER TABLE public.vortex_kds_orders
   ADD COLUMN IF NOT EXISTS delivery_discount numeric(12,2) NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS courier_due numeric(12,2),
   ADD COLUMN IF NOT EXISTS coupon_code text,
-  ADD COLUMN IF NOT EXISTS coupon_type text;
+  ADD COLUMN IF NOT EXISTS coupon_type text,
+  ADD COLUMN IF NOT EXISTS paymethod text,
+  ADD COLUMN IF NOT EXISTS pay_method text;
 
 CREATE OR REPLACE FUNCTION public.rpc_create_sale(p_store_id uuid,p_sale jsonb)
 RETURNS jsonb

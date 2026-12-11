@@ -257,7 +257,7 @@ BEGIN
     WHEN 'fixed' THEN
       v_product_discount := round(least(v_subtotal, v_value), 2);
     WHEN 'delivery_percent' THEN
-      IF p_channel = 'digital' OR v_delivery_fee <= COALESCE(p_existing_delivery_discount, 0) THEN
+      IF v_delivery_fee <= COALESCE(p_existing_delivery_discount, 0) THEN
         RAISE EXCEPTION 'Este desconto na entrega só pode ser usado quando existe taxa de delivery calculada.';
       END IF;
       v_delivery_discount := round(
@@ -265,14 +265,14 @@ BEGIN
         * least(v_value, 100) / 100, 2
       );
     WHEN 'delivery_fixed' THEN
-      IF p_channel = 'digital' OR v_delivery_fee <= COALESCE(p_existing_delivery_discount, 0) THEN
+      IF v_delivery_fee <= COALESCE(p_existing_delivery_discount, 0) THEN
         RAISE EXCEPTION 'Este desconto na entrega só pode ser usado quando existe taxa de delivery calculada.';
       END IF;
       v_delivery_discount := round(least(
         v_delivery_fee - COALESCE(p_existing_delivery_discount, 0), v_value
       ), 2);
     WHEN 'free_delivery' THEN
-      IF p_channel = 'digital' AND v_delivery_fee <= 0 THEN
+      IF v_delivery_fee <= 0 THEN
         RAISE EXCEPTION 'A taxa de entrega do cardápio digital ainda não está configurada para permitir este benefício.';
       END IF;
       IF v_delivery_fee <= COALESCE(p_existing_delivery_discount, 0) THEN

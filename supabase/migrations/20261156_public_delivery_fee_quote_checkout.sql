@@ -89,6 +89,19 @@ BEGIN
     RAISE EXCEPTION 'A lista de produtos do pedido é inválida.';
   END IF;
 
+  IF EXISTS (
+    SELECT 1
+    FROM (
+      SELECT item.value->>'id' AS item_id,
+             sum((item.value->>'qty')::integer) AS total_quantity
+      FROM jsonb_array_elements(p_items) AS item(value)
+      GROUP BY item.value->>'id'
+    ) AS grouped_items
+    WHERE total_quantity > 30
+  ) THEN
+    RAISE EXCEPTION 'A quantidade máxima por produto é 30 unidades.';
+  END IF;
+
   SELECT encode(digest(COALESCE(string_agg(octet_length(convert_to(item_id, 'UTF8'))::text || ':' || item_id || ':' || item_qty, '|' ORDER BY item_id COLLATE "C"), ''), 'sha256'), 'hex')
   INTO v_items_hash
   FROM (

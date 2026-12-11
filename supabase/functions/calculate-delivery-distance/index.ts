@@ -652,6 +652,7 @@ Deno.serve(async (req: Request) => {
       let subtotal = Number(body.subtotal);
       let publicRequestId: string | null = null;
       let customerPhoneHash: string | null = null;
+      let itemsHash: string | null = null;
 
       if (isPublicFeeQuote) {
         publicRequestId = cleanAddress(body.request_id);
@@ -691,7 +692,7 @@ Deno.serve(async (req: Request) => {
           .map(([id, quantity]) => id + ":" + quantity)
           .join("|");
         const itemsHashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalItems));
-        const itemsHash = Array.from(new Uint8Array(itemsHashBytes))
+        itemsHash = Array.from(new Uint8Array(itemsHashBytes))
           .map((value) => value.toString(16).padStart(2, "0")).join("");
         subtotal = Math.round(serverSubtotal * 100) / 100;
         if (!Number.isFinite(subtotal) || subtotal <= 0) {

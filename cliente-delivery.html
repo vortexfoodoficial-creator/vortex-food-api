@@ -56,7 +56,8 @@ async function loadMenu(){
 function collectCheckout(){
  const name=el('name').value.trim(),phone=el('phone').value.trim(),cep=el('cep').value.trim(),street=el('street').value.trim(),number=el('number').value.trim(),neighborhood=el('neighborhood').value.trim(),payment=el('payment').value;
  const cash=Number(el('cash').value)||0,couponCode=String(el('coupon').value||'').trim().toUpperCase();
- const address=street+', Nº '+number+' - '+neighborhood+(cep?' | CEP: '+cep:'')+(el('complement').value.trim()?' - '+el('complement').value.trim():'');
+ const cleanPart=value=>String(value||'').replace(/\s+/g,' ').trim();
+ const address=cleanPart(street)+', Nº '+cleanPart(number)+' - '+cleanPart(neighborhood)+(cleanPart(cep)?' | CEP: '+cleanPart(cep):'')+(cleanPart(el('complement').value)?' - '+cleanPart(el('complement').value):'');
  const requestItems=cart.map(p=>({id:p.id,qty:p.qty}));
  const payload={name,phone,address,payment,cash,couponCode,observation:el('obs').value.trim(),items:requestItems};
  return {name,phone,neighborhood,payment,cash,couponCode,address,requestItems,payload,fingerprint:JSON.stringify(payload)};

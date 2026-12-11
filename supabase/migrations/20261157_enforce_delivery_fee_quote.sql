@@ -1,7 +1,7 @@
 -- VORTEX FOOD
--- Ativa a proteção de gravação de delivery manual depois que a Edge Function
--- e o front-end que usa rpc_create_manual_delivery_order_with_quote estiverem publicados.
--- Ordem de implantação: migrações 20261145–20261156 consolidadas -> Edge Function e frontend atualizados -> a migração 20261157.
+-- Ativa a proteção de gravação de delivery manual e público somente depois que
+-- as RPCs de cotação, a Edge Function e os dois frontends estiverem atualizados.
+-- Ordem: migrações 20261145–20261156 -> Edge Function + frontends -> esta migração 20261157.
 
 BEGIN;
 
@@ -21,9 +21,8 @@ BEGIN
   v_row := to_jsonb(NEW);
   v_origin := COALESCE(v_row->>'channel', v_row->>'origin', '');
 
-  -- A RPC pública de checkout define esta marca local somente enquanto chama
-  -- a função-base validada; ela precisa existir porque a venda é inserida
-  -- antes do pedido KDS que contém public_request_id.
+  -- A RPC pública define esta marca local somente enquanto chama a função-base
+  -- validada; o KDS também precisa conter public_request_id para confirmar a origem.
   IF current_setting('vortex.public_delivery_checkout_validated', true) = '1' THEN
     v_is_public_delivery := true;
   END IF;

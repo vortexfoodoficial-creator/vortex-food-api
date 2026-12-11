@@ -647,8 +647,14 @@ Deno.serve(async (req: Request) => {
     }
 
     if (isCustomerFeeQuote || isPublicFeeQuote) {
-      const address = cleanAddress(body.address);
       const neighborhood = cleanAddress(body.neighborhood);
+      const publicStreet = cleanAddress(body.street);
+      const publicNumber = cleanAddress(body.number);
+      const publicCep = cleanAddress(body.cep);
+      const publicComplement = cleanAddress(body.complement);
+      const address = isPublicFeeQuote
+        ? `${publicStreet}, Nº ${publicNumber} - ${neighborhood}${publicCep ? " | CEP: " + publicCep : ""}${publicComplement ? " - " + publicComplement : ""}`
+        : cleanAddress(body.address);
       let subtotal = Number(body.subtotal);
       let publicRequestId: string | null = null;
       let customerPhoneHash: string | null = null;
@@ -662,6 +668,7 @@ Deno.serve(async (req: Request) => {
         }
         if (!/^[0-9a-f-]{36}$/i.test(publicRequestId)
           || phoneDigits.length < 10 || phoneDigits.length > 11
+          || !publicStreet || !publicNumber || !neighborhood
           || !address || address.length > 500) {
           return respond(400, { error: "Informe um endereço, telefone e identificador válidos para cotar a entrega." });
         }

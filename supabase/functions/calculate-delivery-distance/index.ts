@@ -692,7 +692,7 @@ Deno.serve(async (req: Request) => {
         }
         const canonicalItems = Array.from(itemQuantities.entries())
           .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
-          .map(([id, quantity]) => id + ":" + quantity)
+          .map(([id, quantity]) => new TextEncoder().encode(id).length + ":" + id + ":" + quantity)
           .join("|");
         const itemsHashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalItems));
         itemsHash = Array.from(new Uint8Array(itemsHashBytes))

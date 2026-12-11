@@ -34,6 +34,9 @@ AS $function$
 DECLARE
   v_promotions jsonb;
   v_customers jsonb;
+  v_customer jsonb;
+  v_customer_phone text;
+  v_birthdate date;
   v_promo jsonb;
   v_phone text;
   v_customer_hash text;
@@ -131,11 +134,14 @@ BEGIN
         FROM public.vortex_kds_orders AS k
         WHERE k.store_id = s.store_id
           AND k.id = s.id
-          AND jsonb_typeof(k.items) = 'array'
-          AND jsonb_array_length(k.items) > 0
-          AND NOT EXISTS (
+          AND CASE
+            WHEN jsonb_typeof(k.items) = 'array' THEN jsonb_array_length(k.items) > 0
+            ELSE false
+          END
             SELECT 1
-            FROM jsonb_array_elements(k.items) AS item(value)
+            FROM jsonb_array_elements(
+              CASE WHEN jsonb_typeof(k.items) = 'array' THEN k.items ELSE '[]'::jsonb END
+            ) AS item(value)
             WHERE COALESCE(item.value->>'billingStatus', 'charge') <> 'waive'
           )
       );
@@ -145,21 +151,27 @@ BEGIN
     WHERE store_id = p_store_id AND document_key = 'customers';
 
     IF jsonb_typeof(v_customers) = 'array' THEN
-      SELECT EXISTS (
-        SELECT 1
-        FROM jsonb_array_elements(v_customers) AS c(value)
-        CROSS JOIN LATERAL (
-          SELECT regexp_replace(COALESCE(c.value->>'phone', ''), '\D', '', 'g') AS digits
-        ) AS phone
-        WHERE CASE
-          WHEN length(phone.digits) IN (12, 13) AND left(phone.digits, 2) = '55'
-            THEN substr(phone.digits, 3)
-          ELSE phone.digits
-        END = v_phone
-          AND NULLIF(c.value->>'birthdate', '') IS NOT NULL
-          AND extract(month FROM (c.value->>'birthdate')::date) = extract(month FROM v_now_local)
-          AND extract(day FROM (c.value->>'birthdate')::date) = extract(day FROM v_now_local)
-      ) INTO v_birthday_match;
+      FOR v_customer IN SELECT value FROM jsonb_array_elements(v_customers)
+      LOOP
+        BEGIN
+          v_customer_phone := regexp_replace(COALESCE(v_customer->>'phone', ''), '\D', '', 'g');
+          IF length(v_customer_phone) IN (12, 13) AND left(v_customer_phone, 2) = '55' THEN
+            v_customer_phone := substr(v_customer_phone, 3);
+          END IF;
+          IF v_customer_phone = v_phone
+             AND NULLIF(v_customer->>'birthdate', '') IS NOT NULL THEN
+            v_birthdate := (v_customer->>'birthdate')::date;
+            IF extract(month FROM v_birthdate) = extract(month FROM v_now_local)
+               AND extract(day FROM v_birthdate) = extract(day FROM v_now_local) THEN
+              v_birthday_match := true;
+              EXIT;
+            END IF;
+          END IF;
+        EXCEPTION WHEN OTHERS THEN
+          -- Um cadastro de cliente com data inválida não derruba o checkout.
+          CONTINUE;
+        END;
+      END LOOP;
     END IF;
   END IF;
 

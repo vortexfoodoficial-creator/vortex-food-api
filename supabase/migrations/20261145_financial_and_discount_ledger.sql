@@ -13,7 +13,8 @@ ALTER TABLE public.vortex_sales_history
   ADD COLUMN IF NOT EXISTS delivery_discount numeric(12,2) NOT NULL DEFAULT 0,
   ADD COLUMN IF NOT EXISTS courier_due numeric(12,2),
   ADD COLUMN IF NOT EXISTS coupon_code text,
-  ADD COLUMN IF NOT EXISTS coupon_type text;
+  ADD COLUMN IF NOT EXISTS coupon_type text,
+  ADD COLUMN IF NOT EXISTS customer_phone text;
 
 ALTER TABLE public.vortex_kds_orders
   ADD COLUMN IF NOT EXISTS subtotal numeric(12,2) NOT NULL DEFAULT 0,

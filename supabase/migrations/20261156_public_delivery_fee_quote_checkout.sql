@@ -246,6 +246,11 @@ BEGIN
     END IF;
   END IF;
 
+  IF round(COALESCE(NULLIF(v_benefit->>'subtotal', '')::numeric, -1), 2)
+       IS DISTINCT FROM round(COALESCE(v_sale.subtotal, 0), 2) THEN
+    RAISE EXCEPTION 'Os preços do cardápio mudaram durante a confirmação. Atualize o pedido e calcule a entrega novamente.';
+  END IF;
+
   IF v_product_discount < 0 OR v_product_discount > COALESCE(v_sale.subtotal, 0)
      OR v_delivery_discount < 0 OR v_delivery_discount > v_quote_row.delivery_fee THEN
     RAISE EXCEPTION 'O desconto calculado ultrapassou os limites permitidos.';

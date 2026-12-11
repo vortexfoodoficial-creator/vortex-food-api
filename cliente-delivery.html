@@ -76,8 +76,9 @@ async function quoteDelivery(){
  try{
   const result=await supabaseClient.functions.invoke('calculate-delivery-distance',{body:{
    action:'quote_public_customer_fee',store_id:storeId,customer_phone:form.phone,
-   address:form.address,neighborhood:form.neighborhood,items:form.requestItems,
-   request_id:requestId
+   address:form.address,street:el('street').value.trim(),number:el('number').value.trim(),
+   cep:el('cep').value.trim(),complement:el('complement').value.trim(),
+   neighborhood:form.neighborhood,items:form.requestItems,request_id:requestId
   }});
   if(result.error)throw result.error;
   const data=result.data;

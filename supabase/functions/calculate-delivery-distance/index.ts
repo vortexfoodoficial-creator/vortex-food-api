@@ -668,7 +668,7 @@ Deno.serve(async (req: Request) => {
         if (requestedItems.length < 1 || requestedItems.length > 30) {
           return respond(400, { error: "O pedido precisa conter entre 1 e 30 itens válidos." });
         }
-        const menuById = new Map(publicMenu.products.map((product: any) => [String(product.id), Number(product.price)]));
+        const menuById = new Map<string, number>(publicMenu.products.map((product: any) => [String(product.id), Number(product.price)] as [string, number]));
         let serverSubtotal = 0;
         for (const item of requestedItems) {
           const productId = cleanAddress(item?.id);

@@ -587,9 +587,13 @@ Deno.serve(async (req: Request) => {
     let storeId = "";
 
     if (isPublicFeeQuote) {
-      // O cardápio público usa somente a chave anon. Não aceita token de funcionário
-      // como substituto de uma sessão pública nem deriva a loja do navegador autenticado.
-      if (token !== anonKey) return respond(403, { error: "Esta cotação pública precisa ser solicitada pelo cardápio digital." });
+      // Esta ação é pública por desenho; a autenticação do gateway fica desativada
+      // para permitir a chave publishable. A proteção efetiva é feita aqui: dados
+      // do catálogo consultados no servidor, rate limit e cotação vinculada ao pedido.
+      const publicApiKey = req.headers.get("apikey");
+      if (!publicApiKey || publicApiKey.length > 512) {
+        return respond(401, { error: "Chave pública ausente na solicitação do cardápio." });
+      }
       storeId = cleanAddress(body.store_id);
       if (!/^[0-9a-f-]{36}$/i.test(storeId)) return respond(400, { error: "Estabelecimento inválido para calcular a entrega." });
       const { data: enabled, error: enabledError } = await admin.rpc("rpc_get_public_delivery_enabled", { p_store_id: storeId });

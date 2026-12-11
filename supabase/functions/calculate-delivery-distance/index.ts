@@ -656,7 +656,10 @@ Deno.serve(async (req: Request) => {
 
       if (isPublicFeeQuote) {
         publicRequestId = cleanAddress(body.request_id);
-        const phoneDigits = String(body.customer_phone || "").replace(/\D/g, "");
+        let phoneDigits = String(body.customer_phone || "").replace(/\D/g, "");
+        if ((phoneDigits.length === 12 || phoneDigits.length === 13) && phoneDigits.startsWith("55")) {
+          phoneDigits = phoneDigits.slice(2);
+        }
         if (!/^[0-9a-f-]{36}$/i.test(publicRequestId)
           || phoneDigits.length < 10 || phoneDigits.length > 13
           || !address || address.length > 500) {

@@ -48,12 +48,15 @@ BEGIN
     RAISE EXCEPTION 'Estabelecimento ou identificador do pedido inválido.';
   END IF;
 
-  -- A função anterior preserva a idempotência e valida que o mesmo request_id
-  -- não seja reutilizado com outro telefone, endereço, itens ou cupom.
-  -- Sua execução ocorre dentro desta transação; qualquer falha posterior desfaz tudo.
+  -- A RPC-base valida catálogo e idempotência, mas não recebe valores financeiros.
+  -- Dinheiro entra provisoriamente como Pix para que o total final seja validado
+  -- depois dos descontos de entrega e do cálculo real da taxa.
+  PERFORM set_config('vortex.public_delivery_checkout_validated', '1', true);
   v_base_result := public.rpc_create_public_delivery_order(
-    p_store_id, p_client_name, p_client_phone, p_address, p_payment,
-    p_cash_given, p_observation, p_items, p_request_id, p_coupon_code
+    p_store_id, p_client_name, p_client_phone, p_address,
+    CASE WHEN p_payment = 'Dinheiro' THEN 'Pix' ELSE p_payment END,
+    CASE WHEN p_payment = 'Dinheiro' THEN 0 ELSE p_cash_given END,
+    p_observation, p_items, p_request_id
   );
 
   v_order_id := NULLIF(v_base_result->>'order_id', '');
@@ -78,9 +81,28 @@ BEGIN
   v_phone_digits := regexp_replace(COALESCE(p_client_phone, ''), '\D', '', 'g');
   v_address := regexp_replace(btrim(COALESCE(p_address, '')), '[[:space:]]+', ' ', 'g');
 
-  -- Reenvio idempotente: só devolve o código se telefone e endereço coincidirem
-  -- com a cotação pública já consumida que originou este pedido.
+  -- Reenvio idempotente: mantém o mesmo cupom/promoção e só devolve o código
+  -- se telefone, endereço e cotação consumida coincidirem com o pedido original.
   IF COALESCE((v_base_result->>'duplicate')::boolean, false) THEN
+    IF v_coupon_code <> '' THEN
+      IF upper(COALESCE(v_sale.coupon_code, '')) <> v_coupon_code
+         OR NOT EXISTS (
+           SELECT 1 FROM public.vortex_discount_redemptions
+           WHERE store_id = p_store_id AND order_id = v_order_id
+             AND discount_kind = 'coupon' AND discount_code = v_coupon_code
+         ) THEN
+        RAISE EXCEPTION 'Este pedido já foi enviado anteriormente com outro benefício. Não é possível trocar o cupom após o envio.';
+      END IF;
+    ELSIF v_sale.coupon_code IS NOT NULL THEN
+      RAISE EXCEPTION 'Este pedido já foi enviado com cupom. Não é possível remover ou trocar o benefício após o envio.';
+    ELSIF v_sale.promotion_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM public.vortex_discount_redemptions
+      WHERE store_id = p_store_id AND order_id = v_order_id
+        AND discount_kind = 'promotion' AND discount_id = v_sale.promotion_id
+    ) THEN
+      RAISE EXCEPTION 'O registro da promoção deste pedido não foi encontrado.';
+    END IF;
+
     SELECT * INTO v_quote_row
     FROM public.vortex_delivery_fee_quotes
     WHERE store_id = p_store_id
@@ -206,6 +228,8 @@ BEGIN
       customer_phone = v_phone_digits,
       coupon_code = CASE WHEN v_discount_kind = 'coupon' THEN v_coupon_code ELSE NULL END,
       coupon_type = v_coupon_type,
+      paymethod = p_payment,
+      pay_method = p_payment,
       promotion_id = v_promotion_id,
       promotion_name = v_promotion_name,
       updated_at = now()
@@ -220,6 +244,8 @@ BEGIN
       courier_due = v_quote_row.courier_due,
       coupon_code = CASE WHEN v_discount_kind = 'coupon' THEN v_coupon_code ELSE NULL END,
       coupon_type = v_coupon_type,
+      paymethod = p_payment,
+      pay_method = p_payment,
       promotion_id = v_promotion_id,
       promotion_name = v_promotion_name,
       payment = p_payment,

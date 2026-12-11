@@ -42,6 +42,7 @@ DECLARE
   v_promotion_id text;
   v_promotion_name text;
   v_phone_digits text;
+  v_items_hash text;
   v_address text;
 BEGIN
   IF p_store_id IS NULL OR p_request_id IS NULL THEN
@@ -81,6 +82,19 @@ BEGIN
   v_phone_digits := regexp_replace(COALESCE(p_client_phone, ''), '\D', '', 'g');
   v_address := regexp_replace(btrim(COALESCE(p_address, '')), '[[:space:]]+', ' ', 'g');
 
+  IF jsonb_typeof(p_items) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'A lista de produtos do pedido é inválida.';
+  END IF;
+
+  SELECT encode(digest(COALESCE(string_agg(item_id || ':' || item_qty, '|' ORDER BY item_id COLLATE "C"), ''), 'sha256'), 'hex')
+  INTO v_items_hash
+  FROM (
+    SELECT item.value->>'id' AS item_id,
+           sum((item.value->>'qty')::integer)::text AS item_qty
+    FROM jsonb_array_elements(p_items) AS item(value)
+    GROUP BY item.value->>'id'
+  ) AS canonical_items;
+
   -- Reenvio idempotente: mantém o mesmo cupom/promoção e só devolve o código
   -- se telefone, endereço e cotação consumida coincidirem com o pedido original.
   IF COALESCE((v_base_result->>'duplicate')::boolean, false) THEN
@@ -110,15 +124,12 @@ BEGIN
       AND quote_channel = 'public'
       AND public_request_id = p_request_id
       AND customer_phone_hash = encode(digest(v_phone_digits, 'sha256'), 'hex')
+      AND items_hash = v_items_hash
       AND address_hash = encode(digest(v_address, 'sha256'), 'hex')
       AND consumed_at IS NOT NULL;
 
     IF NOT FOUND THEN
       RAISE EXCEPTION 'Não foi possível validar os dados deste pedido anterior.';
-    END IF;
-
-    IF jsonb_typeof(p_items) IS DISTINCT FROM 'array' THEN
-      RAISE EXCEPTION 'Este identificador já pertence a outro pedido. Confira os dados antes de reenviar.';
     END IF;
 
     IF jsonb_array_length(p_items) <> jsonb_array_length(v_order.items)
@@ -171,6 +182,7 @@ BEGIN
     AND user_id IS NULL
     AND public_request_id = p_request_id
     AND customer_phone_hash = encode(digest(v_phone_digits, 'sha256'), 'hex')
+    AND items_hash = v_items_hash
   FOR UPDATE;
 
   IF NOT FOUND

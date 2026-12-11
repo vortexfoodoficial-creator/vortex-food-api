@@ -788,8 +788,11 @@ Deno.serve(async (req: Request) => {
       const findRangeAmount = (ranges: unknown, amountKey: string, km: number): number | null => {
         if (!Array.isArray(ranges)) return null;
         const found = ranges.find((entry: any) => {
-          const start = parseMoney(entry?.kmStart) ?? 0;
-          const end = parseMoney(entry?.kmEnd);
+          const startRaw = cleanAddress(entry?.kmStart);
+          const endRaw = cleanAddress(entry?.kmEnd);
+          const start = startRaw ? parseMoney(startRaw) : 0;
+          const end = endRaw ? parseMoney(endRaw) : null;
+          if (start == null || (endRaw && end == null)) return false;
           return km >= start && (end == null || km <= end);
         }) as any;
         return found ? parseMoney(found[amountKey]) : null;

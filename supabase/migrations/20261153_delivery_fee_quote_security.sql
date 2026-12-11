@@ -276,6 +276,7 @@ ALTER TABLE public.vortex_delivery_fee_quotes
     OR
     (quote_channel = 'public' AND user_id IS NULL
       AND public_request_id IS NOT NULL
+      AND customer_phone_hash IS NOT NULL
       AND customer_phone_hash ~ '^[0-9a-f]{64}$'
       AND items_hash IS NOT NULL
       AND items_hash ~ '^[0-9a-f]{64}$')
@@ -298,6 +299,7 @@ SET search_path = pg_catalog, public
 AS $function$
 BEGIN
   IF p_store_id IS NULL
+     OR p_customer_phone_hash IS NULL
      OR p_customer_phone_hash !~ '^[0-9a-f]{64}$'
      OR NOT public.rpc_get_public_delivery_enabled(p_store_id) THEN
     RETURN false;

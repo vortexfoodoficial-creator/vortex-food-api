@@ -138,6 +138,7 @@ BEGIN
             WHEN jsonb_typeof(k.items) = 'array' THEN jsonb_array_length(k.items) > 0
             ELSE false
           END
+          AND NOT EXISTS (
             SELECT 1
             FROM jsonb_array_elements(
               CASE WHEN jsonb_typeof(k.items) = 'array' THEN k.items ELSE '[]'::jsonb END

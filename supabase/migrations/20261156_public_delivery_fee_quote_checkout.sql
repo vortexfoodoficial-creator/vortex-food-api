@@ -27,6 +27,7 @@ DECLARE
   v_base_result jsonb;
   v_order_id text;
   v_order public.vortex_kds_orders%ROWTYPE;
+  v_order_items jsonb;
   v_sale public.vortex_sales_history%ROWTYPE;
   v_quote_row public.vortex_delivery_fee_quotes%ROWTYPE;
   v_benefit jsonb;
@@ -235,11 +236,35 @@ BEGIN
     RAISE EXCEPTION 'Os produtos ou quantidades mudaram depois da cotação. Calcule novamente a entrega.';
   END IF;
 
+  -- Gera identificadores estáveis para cada item do pedido público.
+  -- O KDS e a venda recebem exatamente os mesmos itemIds para permitir
+  -- cancelamento individual com decisão financeira (cobrar ou conceder).
+  SELECT COALESCE(jsonb_agg(
+    CASE
+      WHEN NULLIF(item.value->>'itemId', '') IS NOT NULL
+        OR NULLIF(item.value->>'item_id', '') IS NOT NULL THEN item.value
+      ELSE item.value || jsonb_build_object(
+        'itemId', v_order_id || '_item_' || item.ordinality::text
+      )
+    END ORDER BY item.ordinality
+  ), '[]'::jsonb)
+  INTO v_order_items
+  FROM jsonb_array_elements(COALESCE(v_order.items, '[]'::jsonb))
+    WITH ORDINALITY AS item(value, ordinality);
+
+  UPDATE public.vortex_kds_orders
+  SET items = v_order_items, updated_at = now()
+  WHERE store_id = p_store_id AND id = v_order_id;
+
+  UPDATE public.vortex_sales_history
+  SET items = v_order_items, updated_at = now()
+  WHERE store_id = p_store_id AND id = v_order_id;
+
   -- Cupom tem prioridade. Sem cupom, avalia-se a melhor promoção automática.
   -- A taxa cobrada do cliente e o repasse ao entregador vêm exclusivamente da cotação.
   IF v_coupon_code <> '' THEN
     v_benefit := public.vortex_calculate_delivery_coupon(
-      p_store_id, v_coupon_code, p_client_phone, v_sale.items,
+      p_store_id, v_coupon_code, p_client_phone, v_order_items,
       v_quote_row.delivery_fee, 0, v_quote_row.delivery_discount,
       'digital', v_order_id
     );
@@ -257,7 +282,7 @@ BEGIN
     v_hash := NULLIF(v_benefit->>'customer_key_hash', '');
   ELSE
     v_benefit := public.vortex_calculate_automatic_promotion(
-      p_store_id, p_client_phone, v_sale.items,
+      p_store_id, p_client_phone, v_order_items,
       v_quote_row.delivery_fee, v_quote_row.delivery_discount,
       'digital', v_order_id
     );

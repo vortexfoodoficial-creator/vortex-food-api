@@ -322,6 +322,11 @@ BEGIN
 END;
 $function$;
 
+-- A Edge Function usa service_role para consultar a disponibilidade e o cardápio
+-- público. Essas RPCs retornam somente dados já filtrados para publicação.
+GRANT EXECUTE ON FUNCTION public.rpc_get_public_delivery_enabled(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.rpc_get_public_delivery_menu(uuid) TO service_role;
+
 -- As assinaturas antigas permitiam criar pedidos digitais sem uma cotação.
 -- A nova assinatura é a única exposta ao navegador; as funções antigas ficam
 -- disponíveis apenas para a chamada interna SECURITY DEFINER desta RPC.

@@ -688,7 +688,11 @@ Deno.serve(async (req: Request) => {
             return respond(400, { error: "Um ou mais produtos não pertencem ao cardápio ativo desta loja." });
           }
           serverSubtotal += price * quantity;
-          itemQuantities.set(productId, (itemQuantities.get(productId) || 0) + quantity);
+          const combinedQuantity = (itemQuantities.get(productId) || 0) + quantity;
+          if (combinedQuantity > 30) {
+            return respond(400, { error: "A quantidade máxima por produto é 30 unidades." });
+          }
+          itemQuantities.set(productId, combinedQuantity);
         }
         const canonicalItems = Array.from(itemQuantities.entries())
           .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)

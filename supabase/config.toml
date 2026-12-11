@@ -1,5 +1,5 @@
-# A Edge Function valida o JWT dos funcionários internamente com auth.getUser().
-# A rota pública aceita somente a chave publishable/anon e valida loja, cardápio,
-# rate limit e cotação no servidor antes de gravar qualquer pedido.
+# A função valida a sessão dos funcionários internamente com auth.getUser().
+# A verificação JWT do gateway fica desativada para permitir o acesso público
+# ao orçamento de entrega; o endpoint aplica validações próprias no servidor.
 [functions.calculate-delivery-distance]
 verify_jwt = false

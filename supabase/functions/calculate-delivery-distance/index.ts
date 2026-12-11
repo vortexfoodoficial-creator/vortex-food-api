@@ -576,30 +576,46 @@ Deno.serve(async (req: Request) => {
   });
 
   try {
-    const token = authorization.slice("Bearer ".length).trim();
-    const { data: userData, error: userError } = await caller.auth.getUser(token);
-    if (userError || !userData.user) return respond(401, { error: "Sessão inválida. Entre novamente." });
-
     let body: Record<string, unknown>;
     try { body = await req.json(); }
     catch { return respond(400, { error: "Dados da rota inválidos." }); }
-    if (!orsApiKey && body.action !== "quote_customer_fee") {
-      return respond(503, { error: "O cálculo automático ainda não está ativado. Configure OPENROUTESERVICE_API_KEY nos segredos das Edge Functions." });
+
+    const token = authorization.slice("Bearer ".length).trim();
+    const isPublicFeeQuote = body.action === "quote_public_customer_fee";
+    const isCustomerFeeQuote = body.action === "quote_customer_fee";
+    let userId: string | null = null;
+    let storeId = "";
+
+    if (isPublicFeeQuote) {
+      // O cardápio público usa somente a chave anon. Não aceita token de funcionário
+      // como substituto de uma sessão pública nem deriva a loja do navegador autenticado.
+      if (token !== anonKey) return respond(403, { error: "Esta cotação pública precisa ser solicitada pelo cardápio digital." });
+      storeId = cleanAddress(body.store_id);
+      if (!/^[0-9a-f-]{36}$/i.test(storeId)) return respond(400, { error: "Estabelecimento inválido para calcular a entrega." });
+      const { data: enabled, error: enabledError } = await admin.rpc("rpc_get_public_delivery_enabled", { p_store_id: storeId });
+      if (enabledError || enabled !== true) return respond(403, { error: "Este estabelecimento não está aceitando pedidos online." });
+    } else {
+      const { data: userData, error: userError } = await caller.auth.getUser(token);
+      if (userError || !userData.user) return respond(401, { error: "Sessão inválida. Entre novamente." });
+      userId = userData.user.id;
+
+      const { data: context, error: contextError } = await caller.rpc("rpc_get_my_permissions");
+      if (contextError || !context?.store_id || !Array.isArray(context.permissions)) {
+        return respond(403, { error: "Não foi possível validar o estabelecimento e as permissões." });
+      }
+      if (isCustomerFeeQuote
+        ? !context.permissions.includes("delivery.manage")
+        : !context.permissions.includes("delivery.dispatch_manage")) {
+        return respond(403, { error: isCustomerFeeQuote
+          ? "Seu perfil não pode calcular a taxa de entrega."
+          : "Seu perfil não pode calcular distâncias das rotas." });
+      }
+      storeId = String(context.store_id);
     }
 
-    const { data: context, error: contextError } = await caller.rpc("rpc_get_my_permissions");
-    if (contextError || !context?.store_id || !Array.isArray(context.permissions)) {
-      return respond(403, { error: "Não foi possível validar o estabelecimento e as permissões." });
+    if (!orsApiKey && !isCustomerFeeQuote && !isPublicFeeQuote) {
+      return respond(503, { error: "O cálculo automático ainda não está ativado. Configure OPENROUTESERVICE_API_KEY nos segredos das Edge Functions." });
     }
-    const isCustomerFeeQuote = body.action === "quote_customer_fee";
-    if (isCustomerFeeQuote
-      ? !context.permissions.includes("delivery.manage")
-      : !context.permissions.includes("delivery.dispatch_manage")) {
-      return respond(403, { error: isCustomerFeeQuote
-        ? "Seu perfil não pode calcular a taxa de entrega."
-        : "Seu perfil não pode calcular distâncias das rotas." });
-    }
-    const storeId = String(context.store_id);
 
     const { data: settingsDoc, error: settingsError } = await admin
       .from("vortex_store_documents").select("data")
@@ -622,20 +638,68 @@ Deno.serve(async (req: Request) => {
     const courierMode = String(settings.courierPaymentMode || "fixed");
     const needsDistance = deliveryType === "km" || courierMode === "per_km";
     // A origem só é obrigatória para cálculos que realmente dependem da distância.
-    if (!originRaw && body.action !== "resolve_route_locations" && body.action !== "quote_customer_fee") {
+    if (!originRaw && body.action !== "resolve_route_locations" && body.action !== "quote_customer_fee" && body.action !== "quote_public_customer_fee") {
       return respond(422, { error: "Cadastre o endereço completo do estabelecimento nas Configurações do Sistema." });
     }
 
-    if (body.action === "quote_customer_fee") {
+    if (isCustomerFeeQuote || isPublicFeeQuote) {
       const address = cleanAddress(body.address);
       const neighborhood = cleanAddress(body.neighborhood);
-      const subtotal = Number(body.subtotal);
-      if (!address || !Number.isFinite(subtotal) || subtotal < 0) {
+      let subtotal = Number(body.subtotal);
+      let publicRequestId: string | null = null;
+      let customerPhoneHash: string | null = null;
+
+      if (isPublicFeeQuote) {
+        publicRequestId = cleanAddress(body.request_id);
+        const phoneDigits = String(body.customer_phone || "").replace(/\\D/g, "");
+        if (!/^[0-9a-f-]{36}$/i.test(publicRequestId)
+          || phoneDigits.length < 10 || phoneDigits.length > 13
+          || !address || address.length > 500) {
+          return respond(400, { error: "Informe um endereço, telefone e identificador válidos para cotar a entrega." });
+        }
+
+        // O subtotal é refeito com os preços publicados no catálogo da loja.
+        // Nenhum preço ou total enviado pelo navegador é aceito como fonte de verdade.
+        const { data: publicMenu, error: menuError } = await admin.rpc("rpc_get_public_delivery_menu", { p_store_id: storeId });
+        if (menuError || !Array.isArray(publicMenu?.products)) {
+          return respond(403, { error: "Não foi possível validar o cardápio público deste estabelecimento." });
+        }
+        const requestedItems = Array.isArray(body.items) ? body.items : [];
+        if (requestedItems.length < 1 || requestedItems.length > 30) {
+          return respond(400, { error: "O pedido precisa conter entre 1 e 30 itens válidos." });
+        }
+        const menuById = new Map(publicMenu.products.map((product: any) => [String(product.id), Number(product.price)]));
+        let serverSubtotal = 0;
+        for (const item of requestedItems) {
+          const productId = cleanAddress(item?.id);
+          const quantity = Number(item?.qty);
+          const price = menuById.get(productId);
+          if (!productId || !Number.isInteger(quantity) || quantity < 1 || quantity > 30
+            || typeof price !== "number" || !Number.isFinite(price) || price <= 0) {
+            return respond(400, { error: "Um ou mais produtos não pertencem ao cardápio ativo desta loja." });
+          }
+          serverSubtotal += price * quantity;
+        }
+        subtotal = Math.round(serverSubtotal * 100) / 100;
+        if (!Number.isFinite(subtotal) || subtotal <= 0) {
+          return respond(400, { error: "O subtotal calculado para este pedido é inválido." });
+        }
+
+        const phoneHashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(phoneDigits));
+        customerPhoneHash = Array.from(new Uint8Array(phoneHashBytes))
+          .map((value) => value.toString(16).padStart(2, "0")).join("");
+        const { data: rateAllowed, error: rateError } = await admin.rpc("rpc_allow_public_delivery_fee_quote", {
+          p_store_id: storeId, p_customer_phone_hash: customerPhoneHash,
+        });
+        if (rateError || rateAllowed !== true) {
+          return respond(429, { error: "Muitas cotações de entrega em pouco tempo. Aguarde um instante e tente novamente." });
+        }
+      } else if (!address || !Number.isFinite(subtotal) || subtotal < 0) {
         return respond(400, { error: "Informe o endereço e o subtotal válido do pedido." });
       }
 
-      // A cotação é registrada no servidor e vinculada à loja, ao usuário e ao endereço.
-      // A RPC de criação consome este registro uma única vez, sem confiar nos valores do navegador.
+      // A cotação fica vinculada à loja, endereço, subtotal e, no público,
+      // ao telefone e à tentativa idempotente do pedido.
       const quoteId = crypto.randomUUID();
       const addressHashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(address));
       const addressHash = Array.from(new Uint8Array(addressHashBytes))
@@ -643,7 +707,10 @@ Deno.serve(async (req: Request) => {
       const { error: quoteCreateError } = await admin.from("vortex_delivery_fee_quotes").insert({
         id: quoteId,
         store_id: storeId,
-        user_id: userData.user.id,
+        user_id: isPublicFeeQuote ? null : userId,
+        quote_channel: isPublicFeeQuote ? "public" : "manual",
+        public_request_id: publicRequestId,
+        customer_phone_hash: customerPhoneHash,
         address_hash: addressHash,
         quote_status: "pending",
         subtotal,
@@ -665,14 +732,18 @@ Deno.serve(async (req: Request) => {
         courierDue: number | null,
         distanceKm: number | null,
       ) => {
-        const { error } = await admin.from("vortex_delivery_fee_quotes").update({
+        let quoteUpdate = admin.from("vortex_delivery_fee_quotes").update({
           quote_status: quoteStatus,
           subtotal,
           delivery_fee: deliveryFee,
           delivery_discount: deliveryDiscount,
           courier_due: courierDue,
           distance_km: distanceKm,
-        }).eq("id", quoteId).eq("store_id", storeId).eq("user_id", userData.user.id);
+        }).eq("id", quoteId).eq("store_id", storeId).eq("quote_channel", isPublicFeeQuote ? "public" : "manual");
+        quoteUpdate = isPublicFeeQuote
+          ? quoteUpdate.is("user_id", null).eq("public_request_id", publicRequestId)
+          : quoteUpdate.eq("user_id", userId);
+        const { error } = await quoteUpdate;
         if (error) throw error;
         return quoteId;
       };
@@ -781,6 +852,14 @@ Deno.serve(async (req: Request) => {
       } else if (deliveryType === "fixa") {
         deliveryFee = parseMoney(settings.fixedDeliveryPrice);
       } else if (deliveryType === "combinar") {
+        if (isPublicFeeQuote) {
+          return respond(422, {
+            success: false,
+            code: "delivery_fee_not_configured",
+            message: "A loja precisa configurar uma taxa pública por bairro, fixa ou por KM para receber pedidos pelo cardápio digital.",
+            distance_km: distanceKm,
+          });
+        }
         deliveryFee = parseMoney(body.manual_delivery_fee);
         if (deliveryFee == null) {
           return respond(422, {

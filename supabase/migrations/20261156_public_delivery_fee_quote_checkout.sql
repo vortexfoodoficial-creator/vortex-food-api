@@ -75,9 +75,26 @@ BEGIN
     RAISE EXCEPTION 'Pedido não encontrado para concluir a validação da entrega.';
   END IF;
 
-  -- Reenvio idempotente: a função anterior já verificou que o cupom é o mesmo.
-  -- Não exige nova cotação, pois a original já foi consumida na criação anterior.
+  v_phone_digits := regexp_replace(COALESCE(p_client_phone, ''), '\D', '', 'g');
+  v_address := regexp_replace(btrim(COALESCE(p_address, '')), '[[:space:]]+', ' ', 'g');
+
+  -- Reenvio idempotente: só devolve o código se telefone e endereço coincidirem
+  -- com a cotação pública já consumida que originou este pedido.
   IF COALESCE((v_base_result->>'duplicate')::boolean, false) THEN
+    SELECT * INTO v_quote_row
+    FROM public.vortex_delivery_fee_quotes
+    WHERE store_id = p_store_id
+      AND order_id = v_order_id
+      AND quote_channel = 'public'
+      AND public_request_id = p_request_id
+      AND customer_phone_hash = encode(digest(v_phone_digits, 'sha256'), 'hex')
+      AND address_hash = encode(digest(v_address, 'sha256'), 'hex')
+      AND consumed_at IS NOT NULL;
+
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Não foi possível validar os dados deste pedido anterior.';
+    END IF;
+
     RETURN v_base_result || jsonb_build_object(
       'subtotal', v_sale.subtotal,
       'discount', COALESCE(v_sale.discount, 0) + COALESCE(v_sale.delivery_discount, 0),
@@ -96,9 +113,6 @@ BEGIN
   IF p_delivery_quote_id IS NULL THEN
     RAISE EXCEPTION 'A taxa de entrega ainda não foi calculada. Atualize o endereço e tente novamente.';
   END IF;
-
-  v_phone_digits := regexp_replace(COALESCE(p_client_phone, ''), '\D', '', 'g');
-  v_address := regexp_replace(btrim(COALESCE(p_address, '')), '[[:space:]]+', ' ', 'g');
 
   SELECT * INTO v_quote_row
   FROM public.vortex_delivery_fee_quotes
@@ -215,14 +229,19 @@ BEGIN
   WHERE store_id = p_store_id AND id = v_order_id;
 
   IF v_discount_kind IS NOT NULL THEN
-    UPDATE public.vortex_discount_redemptions
-    SET product_discount = v_product_discount,
-        delivery_discount = v_delivery_discount,
-        customer_key_hash = v_hash
-    WHERE store_id = p_store_id
-      AND order_id = v_order_id
-      AND discount_kind = v_discount_kind
-      AND discount_id = v_discount_id;
+    INSERT INTO public.vortex_discount_redemptions (
+      store_id, discount_kind, discount_id, discount_code, order_id, channel,
+      customer_key_hash, product_discount, delivery_discount
+    ) VALUES (
+      p_store_id, v_discount_kind, v_discount_id, v_discount_label, v_order_id, 'digital',
+      v_hash, v_product_discount, v_delivery_discount
+    )
+    ON CONFLICT (store_id, order_id, discount_kind, discount_id)
+    DO UPDATE SET
+      discount_code = EXCLUDED.discount_code,
+      customer_key_hash = EXCLUDED.customer_key_hash,
+      product_discount = EXCLUDED.product_discount,
+      delivery_discount = EXCLUDED.delivery_discount;
   END IF;
 
   UPDATE public.vortex_delivery_fee_quotes

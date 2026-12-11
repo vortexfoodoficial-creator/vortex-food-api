@@ -117,7 +117,21 @@ BEGIN
       AND right(regexp_replace(COALESCE(s.customer_phone, ''), '\D', '', 'g'), length(v_phone)) = v_phone
       AND (v_order_id IS NULL OR s.id <> v_order_id)
       AND lower(COALESCE(s.status, '')) IN ('completed', 'finished')
-      AND lower(COALESCE(s.financial_status, 'paid')) <> 'reversed';
+      AND lower(COALESCE(s.financial_status, 'paid')) <> 'reversed'
+      -- Pedidos cujos itens foram todos concedidos no KDS não contam como compra.
+      AND NOT EXISTS (
+        SELECT 1
+        FROM public.vortex_kds_orders AS k
+        WHERE k.store_id = s.store_id
+          AND k.id = s.id
+          AND jsonb_typeof(k.items) = 'array'
+          AND jsonb_array_length(k.items) > 0
+          AND NOT EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements(k.items) AS item(value)
+            WHERE COALESCE(item.value->>'billingStatus', 'charge') <> 'waive'
+          )
+      );
 
     SELECT data INTO v_customers
     FROM public.vortex_store_documents

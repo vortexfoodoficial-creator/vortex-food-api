@@ -673,6 +673,7 @@ Deno.serve(async (req: Request) => {
           return respond(400, { error: "O pedido precisa conter entre 1 e 30 itens válidos." });
         }
         const menuById = new Map<string, number>(publicMenu.products.map((product: any) => [String(product.id), Number(product.price)] as [string, number]));
+        const itemQuantities = new Map<string, number>();
         let serverSubtotal = 0;
         for (const item of requestedItems) {
           const productId = cleanAddress(item?.id);
@@ -683,7 +684,15 @@ Deno.serve(async (req: Request) => {
             return respond(400, { error: "Um ou mais produtos não pertencem ao cardápio ativo desta loja." });
           }
           serverSubtotal += price * quantity;
+          itemQuantities.set(productId, (itemQuantities.get(productId) || 0) + quantity);
         }
+        const canonicalItems = Array.from(itemQuantities.entries())
+          .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+          .map(([id, quantity]) => id + ":" + quantity)
+          .join("|");
+        const itemsHashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalItems));
+        const itemsHash = Array.from(new Uint8Array(itemsHashBytes))
+          .map((value) => value.toString(16).padStart(2, "0")).join("");
         subtotal = Math.round(serverSubtotal * 100) / 100;
         if (!Number.isFinite(subtotal) || subtotal <= 0) {
           return respond(400, { error: "O subtotal calculado para este pedido é inválido." });
@@ -715,6 +724,7 @@ Deno.serve(async (req: Request) => {
         quote_channel: isPublicFeeQuote ? "public" : "manual",
         public_request_id: publicRequestId,
         customer_phone_hash: customerPhoneHash,
+        items_hash: itemsHash,
         address_hash: addressHash,
         quote_status: "pending",
         subtotal,

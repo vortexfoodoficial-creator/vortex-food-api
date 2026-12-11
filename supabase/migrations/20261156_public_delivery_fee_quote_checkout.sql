@@ -89,7 +89,7 @@ BEGIN
     RAISE EXCEPTION 'A lista de produtos do pedido é inválida.';
   END IF;
 
-  SELECT encode(digest(COALESCE(string_agg(item_id || ':' || item_qty, '|' ORDER BY item_id COLLATE "C"), ''), 'sha256'), 'hex')
+  SELECT encode(digest(COALESCE(string_agg(octet_length(convert_to(item_id, 'UTF8'))::text || ':' || item_id || ':' || item_qty, '|' ORDER BY item_id COLLATE "C"), ''), 'sha256'), 'hex')
   INTO v_items_hash
   FROM (
     SELECT item.value->>'id' AS item_id,

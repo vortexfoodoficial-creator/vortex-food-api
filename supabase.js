@@ -1112,12 +1112,14 @@ async function dbCancelKdsItem(orderId, itemId, reason, billingAction) {
         ? Number(sale.subtotal) || 0
         : updatedItems.reduce((sum,item) => item.billingStatus === 'waive' ? sum : sum + (Number(item.price) || 0) * Number(item.qty || item.quantity || 1),0);
       const discount = sale ? Number(sale.discount) || 0 : Number(order.discount) || 0;
+      const deliveryFee = Number(order.deliveryFee ?? order.delivery_fee ?? sale?.deliveryFee ?? sale?.delivery_fee ?? 0) || 0;
+      const allItemsWaived = updatedItems.length > 0 && updatedItems.every(item => item.billingStatus === 'waive');
       const deliveryDiscount = sale
         ? Number(sale.deliveryDiscount ?? sale.delivery_discount ?? 0) || 0
-        : Number(order.deliveryDiscount ?? order.delivery_discount ?? 0) || 0;
+        : allItemsWaived ? deliveryFee : Number(order.deliveryDiscount ?? order.delivery_discount ?? 0) || 0;
       const total = sale
         ? Number(sale.total) || 0
-        : Math.max(0, subtotal - discount + (Number(order.deliveryFee ?? order.delivery_fee ?? 0) || 0) - deliveryDiscount);
+        : Math.max(0, subtotal - discount + deliveryFee - deliveryDiscount);
       return {
         ...order, items: updatedItems, subtotal, discount, deliveryDiscount, total,
         status: updatedItems.length && updatedItems.every(item => item.status === 'cancelled') ? 'cancelled' : order.status

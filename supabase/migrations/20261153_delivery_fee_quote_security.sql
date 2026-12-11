@@ -265,7 +265,8 @@ ALTER TABLE public.vortex_delivery_fee_quotes
   ADD COLUMN IF NOT EXISTS quote_channel text NOT NULL DEFAULT 'manual'
     CHECK (quote_channel IN ('manual', 'public')),
   ADD COLUMN IF NOT EXISTS public_request_id uuid,
-  ADD COLUMN IF NOT EXISTS customer_phone_hash text;
+  ADD COLUMN IF NOT EXISTS customer_phone_hash text,
+  ADD COLUMN IF NOT EXISTS items_hash text;
 
 ALTER TABLE public.vortex_delivery_fee_quotes
   ADD CONSTRAINT vortex_delivery_fee_quotes_channel_identity_check

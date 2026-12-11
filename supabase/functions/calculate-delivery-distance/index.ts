@@ -695,7 +695,15 @@ Deno.serve(async (req: Request) => {
           itemQuantities.set(productId, combinedQuantity);
         }
         const canonicalItems = Array.from(itemQuantities.entries())
-          .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+          .sort(([a], [b]) => {
+            const left = new TextEncoder().encode(a);
+            const right = new TextEncoder().encode(b);
+            const sharedLength = Math.min(left.length, right.length);
+            for (let index = 0; index < sharedLength; index++) {
+              if (left[index] !== right[index]) return left[index] - right[index];
+            }
+            return left.length - right.length;
+          })
           .map(([id, quantity]) => new TextEncoder().encode(id).length + ":" + id + ":" + quantity)
           .join("|");
         const itemsHashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalItems));

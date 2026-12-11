@@ -117,6 +117,30 @@ BEGIN
       RAISE EXCEPTION 'Não foi possível validar os dados deste pedido anterior.';
     END IF;
 
+    IF jsonb_typeof(p_items) IS DISTINCT FROM 'array'
+       OR jsonb_array_length(p_items) <> jsonb_array_length(v_order.items)
+       OR v_order.address IS DISTINCT FROM left(btrim(COALESCE(p_address, '')), 500)
+       OR v_order.payment IS DISTINCT FROM p_payment
+       OR v_order.observation IS DISTINCT FROM left(COALESCE(p_observation, ''), 500)
+       OR v_order.client IS DISTINCT FROM (
+         left(trim(COALESCE(p_client_name, '')), 80) || ' (' ||
+         left(regexp_replace(COALESCE(p_client_phone, ''), '[^0-9+() -]', '', 'g'), 30) || ')'
+       )
+       OR v_order.cashgiven IS DISTINCT FROM CASE WHEN p_payment = 'Dinheiro' THEN COALESCE(p_cash_given, 0) ELSE 0 END
+       OR EXISTS (
+         SELECT 1
+         FROM jsonb_array_elements(p_items) AS requested(item)
+         WHERE NOT EXISTS (
+           SELECT 1
+           FROM jsonb_array_elements(v_order.items) AS saved(item)
+           WHERE saved.item->>'id' = requested.item->>'id'
+             AND COALESCE(NULLIF(saved.item->>'qty', '')::integer, 0)
+               = COALESCE(NULLIF(requested.item->>'qty', '')::integer, 0)
+         )
+       ) THEN
+      RAISE EXCEPTION 'Este identificador já pertence a outro pedido. Confira os dados antes de reenviar.';
+    END IF;
+
     RETURN v_base_result || jsonb_build_object(
       'subtotal', v_sale.subtotal,
       'discount', COALESCE(v_sale.discount, 0) + COALESCE(v_sale.delivery_discount, 0),

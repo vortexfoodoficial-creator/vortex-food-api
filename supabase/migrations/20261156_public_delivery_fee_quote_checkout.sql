@@ -117,8 +117,11 @@ BEGIN
       RAISE EXCEPTION 'Não foi possível validar os dados deste pedido anterior.';
     END IF;
 
-    IF jsonb_typeof(p_items) IS DISTINCT FROM 'array'
-       OR jsonb_array_length(p_items) <> jsonb_array_length(v_order.items)
+    IF jsonb_typeof(p_items) IS DISTINCT FROM 'array' THEN
+      RAISE EXCEPTION 'Este identificador já pertence a outro pedido. Confira os dados antes de reenviar.';
+    END IF;
+
+    IF jsonb_array_length(p_items) <> jsonb_array_length(v_order.items)
        OR v_order.address IS DISTINCT FROM left(btrim(COALESCE(p_address, '')), 500)
        OR v_order.payment IS DISTINCT FROM p_payment
        OR v_order.observation IS DISTINCT FROM left(trim(COALESCE(p_observation, '')), 500)

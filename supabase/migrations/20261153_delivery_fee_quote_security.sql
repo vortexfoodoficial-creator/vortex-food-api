@@ -255,7 +255,7 @@ GRANT EXECUTE ON FUNCTION public.rpc_create_manual_delivery_order_with_quote(
   uuid, jsonb, jsonb, text, uuid
 ) TO authenticated, service_role;
 
--- A aplicação gradual é intencional: a migração seguinte ativa os gatilhos
+-- A aplicação gradual é intencional: a migração 20261157 ativa os gatilhos
 -- de bloqueio somente depois que a Edge Function e o novo front-end estiverem publicados.
 
 -- Permite cotação anônima exclusivamente para o checkout público, sem misturar

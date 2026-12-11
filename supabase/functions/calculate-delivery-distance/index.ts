@@ -893,24 +893,32 @@ Deno.serve(async (req: Request) => {
         deliveryFee = parseMoney(settings.fixedDeliveryPrice);
       } else if (deliveryType === "combinar") {
         if (isPublicFeeQuote) {
+          const savedQuoteId = await persistQuote("not_configured", 0, 0, courierDueForDistance(distanceKm), distanceKm);
           return respond(422, {
             success: false,
             code: "delivery_fee_not_configured",
             message: "A loja precisa configurar uma taxa pública por bairro, fixa ou por KM para receber pedidos pelo cardápio digital.",
             distance_km: distanceKm,
+            quote_id: savedQuoteId,
           });
         }
         deliveryFee = parseMoney(body.manual_delivery_fee);
         if (deliveryFee == null) {
+          const savedQuoteId = await persistQuote("not_configured", 0, 0, courierDueForDistance(distanceKm), distanceKm);
           return respond(422, {
             success: false,
             code: "delivery_fee_not_configured",
             message: "Informe o valor acertado com o cliente para a taxa de entrega.",
             distance_km: distanceKm,
+            quote_id: savedQuoteId,
           });
         }
       } else {
-        return respond(422, { error: "Tipo de taxa de entrega não reconhecido. Confira as Configurações." });
+        const savedQuoteId = await persistQuote("not_configured", 0, 0, courierDueForDistance(distanceKm), distanceKm);
+        return respond(422, {
+          error: "Tipo de taxa de entrega não reconhecido. Confira as Configurações.",
+          quote_id: savedQuoteId,
+        });
       }
       if (deliveryType !== "combinar" && deliveryFee == null) {
         deliveryFee = parseMoney(settings.defaultDeliveryFee);

@@ -113,8 +113,15 @@ BEGIN
   IF length(v_phone) >= 10 THEN
     SELECT count(*) INTO v_previous_orders
     FROM public.vortex_sales_history AS s
+    CROSS JOIN LATERAL (
+      SELECT regexp_replace(COALESCE(s.customer_phone, ''), '\D', '', 'g') AS digits
+    ) AS phone
     WHERE s.store_id = p_store_id
-      AND right(regexp_replace(COALESCE(s.customer_phone, ''), '\D', '', 'g'), length(v_phone)) = v_phone
+      AND CASE
+        WHEN length(phone.digits) IN (12, 13) AND left(phone.digits, 2) = '55'
+          THEN substr(phone.digits, 3)
+        ELSE phone.digits
+      END = v_phone
       AND (v_order_id IS NULL OR s.id <> v_order_id)
       AND lower(COALESCE(s.status, '')) IN ('completed', 'finished')
       AND lower(COALESCE(s.financial_status, 'paid')) <> 'reversed'
@@ -141,7 +148,14 @@ BEGIN
       SELECT EXISTS (
         SELECT 1
         FROM jsonb_array_elements(v_customers) AS c(value)
-        WHERE right(regexp_replace(COALESCE(c.value->>'phone', ''), '\D', '', 'g'), length(v_phone)) = v_phone
+        CROSS JOIN LATERAL (
+          SELECT regexp_replace(COALESCE(c.value->>'phone', ''), '\D', '', 'g') AS digits
+        ) AS phone
+        WHERE CASE
+          WHEN length(phone.digits) IN (12, 13) AND left(phone.digits, 2) = '55'
+            THEN substr(phone.digits, 3)
+          ELSE phone.digits
+        END = v_phone
           AND NULLIF(c.value->>'birthdate', '') IS NOT NULL
           AND extract(month FROM (c.value->>'birthdate')::date) = extract(month FROM v_now_local)
           AND extract(day FROM (c.value->>'birthdate')::date) = extract(day FROM v_now_local)

@@ -197,6 +197,13 @@ BEGIN
         updated_at=now(),
         updated_by=auth.uid()
     WHERE store_id=v_store_id AND id=p_order_id;
+
+    UPDATE public.vortex_discount_redemptions
+    SET product_discount=v_sale_discount,
+        delivery_discount=v_sale_delivery_discount
+    WHERE store_id=v_store_id
+      AND order_id=p_order_id
+      AND reversed_at IS NULL;
   END IF;
 
   IF COALESCE(v_order.origin,'') ILIKE '%Mesa%' THEN

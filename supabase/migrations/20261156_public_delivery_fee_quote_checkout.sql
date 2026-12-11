@@ -1,7 +1,7 @@
 -- VORTEX FOOD
 -- Finaliza o checkout público com cotação de entrega validada e consumida na mesma transação.
 -- Aplicar somente depois das migrações 20261145, 47, 49, 50 e 53, e da Edge Function atualizada.
--- A migração 20261154 (gatilhos de enforcement) permanece por último.
+-- A migração 20261157 (gatilhos de enforcement) permanece por último.
 
 BEGIN;
 

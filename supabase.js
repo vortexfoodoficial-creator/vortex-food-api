@@ -1075,20 +1075,51 @@ async function dbCancelKdsItem(orderId, itemId, reason, billingAction) {
   if (!data || data.success !== true) return { success: false, error: new Error((data && data.message) || 'O banco não confirmou o cancelamento do item.') };
 
   try {
+    const normalizedBillingAction = billingAction === 'waive' ? 'waive' : 'charge';
+    const sales = JSON.parse(localStorage.getItem('vortex_sales_history')) || [];
+    const updatedSales = (Array.isArray(sales) ? sales : []).map(sale => {
+      if (String(sale.id) !== String(orderId)) return sale;
+      const saleItems = (sale.items || [])
+        .filter(item => normalizedBillingAction !== 'waive' || String(item.itemId || item.item_id) !== String(itemId))
+        .map(item => String(item.itemId || item.item_id) === String(itemId)
+          ? { ...item, status: 'cancelled', billingStatus: normalizedBillingAction, cancellationReason: reason, cancelledAt: new Date().toISOString() }
+          : item);
+      const subtotal = saleItems.reduce((sum,item) => sum + (
+        Number.isFinite(Number(item.total)) && item.total != null
+          ? Number(item.total)
+          : (Number(item.price) || 0) * Number(item.qty || item.quantity || 1)
+      ),0);
+      const discount = Math.min(Number(sale.discount) || 0, subtotal);
+      const deliveryFee = Number(sale.deliveryFee ?? sale.delivery_fee ?? 0) || 0;
+      const deliveryDiscount = saleItems.length === 0
+        ? deliveryFee
+        : Number(sale.deliveryDiscount ?? sale.delivery_discount ?? 0) || 0;
+      const total = Math.max(0, subtotal - discount + deliveryFee - deliveryDiscount);
+      return { ...sale, items: saleItems, subtotal, discount, deliveryDiscount, total };
+    });
+    localStorage.setItem('vortex_sales_history', JSON.stringify(updatedSales));
+
     const localOrders = JSON.parse(localStorage.getItem('vortex_kds_orders')) || [];
-    const updatedOrders = localOrders.map(order => {
+    const updatedOrders = (Array.isArray(localOrders) ? localOrders : []).map(order => {
       if (String(order.id) !== String(orderId)) return order;
       const updatedItems = (order.items || []).map(item =>
         String(item.itemId || item.item_id) === String(itemId)
-          ? { ...item, status: 'cancelled', billingStatus: billingAction === 'waive' ? 'waive' : 'charge', cancellationReason: reason, cancelledAt: new Date().toISOString() }
+          ? { ...item, status: 'cancelled', billingStatus: normalizedBillingAction, cancellationReason: reason, cancelledAt: new Date().toISOString() }
           : item
       );
+      const sale = updatedSales.find(item => String(item.id) === String(orderId));
+      const subtotal = sale
+        ? Number(sale.subtotal) || 0
+        : updatedItems.reduce((sum,item) => item.billingStatus === 'waive' ? sum : sum + (Number(item.price) || 0) * Number(item.qty || item.quantity || 1),0);
+      const discount = sale ? Number(sale.discount) || 0 : Number(order.discount) || 0;
+      const deliveryDiscount = sale
+        ? Number(sale.deliveryDiscount ?? sale.delivery_discount ?? 0) || 0
+        : Number(order.deliveryDiscount ?? order.delivery_discount ?? 0) || 0;
+      const total = sale
+        ? Number(sale.total) || 0
+        : Math.max(0, subtotal - discount + (Number(order.deliveryFee ?? order.delivery_fee ?? 0) || 0) - deliveryDiscount);
       return {
-        ...order,
-        items: updatedItems,
-        total: updatedItems.reduce((sum,item) => item.billingStatus === 'waive'
-          ? sum
-          : sum + ((Number(item.price) || 0) * Number(item.qty || item.quantity || 1)),0),
+        ...order, items: updatedItems, subtotal, discount, deliveryDiscount, total,
         status: updatedItems.length && updatedItems.every(item => item.status === 'cancelled') ? 'cancelled' : order.status
       };
     });

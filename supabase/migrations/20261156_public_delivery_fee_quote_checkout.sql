@@ -1,0 +1,275 @@
+-- VORTEX FOOD
+-- Finaliza o checkout público com cotação de entrega validada e consumida na mesma transação.
+-- Aplicar somente depois das migrações 20261145, 47, 49, 50 e 53, e da Edge Function atualizada.
+-- A migração 20261154 (gatilhos de enforcement) permanece por último.
+
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.rpc_create_public_delivery_order(
+  p_store_id uuid,
+  p_client_name text,
+  p_client_phone text,
+  p_address text,
+  p_payment text,
+  p_cash_given numeric,
+  p_observation text,
+  p_items jsonb,
+  p_request_id uuid,
+  p_coupon_code text,
+  p_delivery_quote_id uuid
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public, extensions
+AS $function$
+DECLARE
+  v_base_result jsonb;
+  v_order_id text;
+  v_order public.vortex_kds_orders%ROWTYPE;
+  v_sale public.vortex_sales_history%ROWTYPE;
+  v_quote_row public.vortex_delivery_fee_quotes%ROWTYPE;
+  v_benefit jsonb;
+  v_coupon_code text := upper(btrim(COALESCE(p_coupon_code, '')));
+  v_product_discount numeric(12,2) := 0;
+  v_delivery_discount numeric(12,2) := 0;
+  v_total numeric(12,2);
+  v_hash text;
+  v_discount_kind text;
+  v_discount_id text;
+  v_discount_label text;
+  v_coupon_type text;
+  v_promotion_id text;
+  v_promotion_name text;
+  v_phone_digits text;
+  v_address text;
+BEGIN
+  IF p_store_id IS NULL OR p_request_id IS NULL THEN
+    RAISE EXCEPTION 'Estabelecimento ou identificador do pedido inválido.';
+  END IF;
+
+  -- A função anterior preserva a idempotência e valida que o mesmo request_id
+  -- não seja reutilizado com outro telefone, endereço, itens ou cupom.
+  -- Sua execução ocorre dentro desta transação; qualquer falha posterior desfaz tudo.
+  v_base_result := public.rpc_create_public_delivery_order(
+    p_store_id, p_client_name, p_client_phone, p_address, p_payment,
+    p_cash_given, p_observation, p_items, p_request_id, p_coupon_code
+  );
+
+  v_order_id := NULLIF(v_base_result->>'order_id', '');
+  IF v_order_id IS NULL THEN
+    RAISE EXCEPTION 'Não foi possível identificar o pedido no checkout.';
+  END IF;
+
+  SELECT * INTO v_order
+  FROM public.vortex_kds_orders
+  WHERE store_id = p_store_id AND id = v_order_id
+  FOR UPDATE;
+
+  SELECT * INTO v_sale
+  FROM public.vortex_sales_history
+  WHERE store_id = p_store_id AND id = v_order_id
+  FOR UPDATE;
+
+  IF v_order.id IS NULL OR v_sale.id IS NULL THEN
+    RAISE EXCEPTION 'Pedido não encontrado para concluir a validação da entrega.';
+  END IF;
+
+  -- Reenvio idempotente: a função anterior já verificou que o cupom é o mesmo.
+  -- Não exige nova cotação, pois a original já foi consumida na criação anterior.
+  IF COALESCE((v_base_result->>'duplicate')::boolean, false) THEN
+    RETURN v_base_result || jsonb_build_object(
+      'subtotal', v_sale.subtotal,
+      'discount', COALESCE(v_sale.discount, 0) + COALESCE(v_sale.delivery_discount, 0),
+      'product_discount', COALESCE(v_sale.discount, 0),
+      'delivery_fee', COALESCE(v_sale.delivery_fee, 0),
+      'delivery_discount', COALESCE(v_sale.delivery_discount, 0),
+      'courier_due', v_sale.courier_due,
+      'total', v_sale.total,
+      'coupon_code', v_sale.coupon_code,
+      'coupon_type', v_sale.coupon_type,
+      'promotion_id', v_sale.promotion_id,
+      'promotion_name', v_sale.promotion_name
+    );
+  END IF;
+
+  IF p_delivery_quote_id IS NULL THEN
+    RAISE EXCEPTION 'A taxa de entrega ainda não foi calculada. Atualize o endereço e tente novamente.';
+  END IF;
+
+  v_phone_digits := regexp_replace(COALESCE(p_client_phone, ''), '\D', '', 'g');
+  v_address := regexp_replace(btrim(COALESCE(p_address, '')), '[[:space:]]+', ' ', 'g');
+
+  SELECT * INTO v_quote_row
+  FROM public.vortex_delivery_fee_quotes
+  WHERE id = p_delivery_quote_id
+    AND store_id = p_store_id
+    AND quote_channel = 'public'
+    AND user_id IS NULL
+    AND public_request_id = p_request_id
+    AND customer_phone_hash = encode(digest(v_phone_digits, 'sha256'), 'hex')
+  FOR UPDATE;
+
+  IF NOT FOUND
+     OR v_quote_row.quote_status <> 'ready'
+     OR v_quote_row.expires_at <= now()
+     OR v_quote_row.consumed_at IS NOT NULL THEN
+    RAISE EXCEPTION 'A cotação da entrega expirou, já foi utilizada ou não pertence a este pedido. Calcule novamente.';
+  END IF;
+
+  IF v_address = ''
+     OR encode(digest(v_address, 'sha256'), 'hex') IS DISTINCT FROM v_quote_row.address_hash THEN
+    RAISE EXCEPTION 'O endereço mudou depois do cálculo da taxa. Atualize a cotação antes de confirmar.';
+  END IF;
+
+  IF round(COALESCE(v_sale.subtotal, 0), 2) IS DISTINCT FROM round(v_quote_row.subtotal, 2) THEN
+    RAISE EXCEPTION 'Os produtos ou quantidades mudaram depois da cotação. Calcule novamente a entrega.';
+  END IF;
+
+  -- Cupom tem prioridade. Sem cupom, avalia-se a melhor promoção automática.
+  -- A taxa cobrada do cliente e o repasse ao entregador vêm exclusivamente da cotação.
+  IF v_coupon_code <> '' THEN
+    v_benefit := public.vortex_calculate_delivery_coupon(
+      p_store_id, v_coupon_code, p_client_phone, v_sale.items,
+      v_quote_row.delivery_fee, 0, v_quote_row.delivery_discount,
+      'digital', v_order_id
+    );
+
+    IF COALESCE((v_benefit->>'coupon_applied')::boolean, false) IS DISTINCT FROM true THEN
+      RAISE EXCEPTION 'O cupom não pôde ser aplicado ao pedido digital.';
+    END IF;
+
+    v_discount_kind := 'coupon';
+    v_discount_id := v_benefit->>'coupon_id';
+    v_discount_label := v_benefit->>'coupon_code';
+    v_coupon_type := v_benefit->>'coupon_type';
+    v_product_discount := COALESCE((v_benefit->>'product_discount')::numeric, 0);
+    v_delivery_discount := COALESCE((v_benefit->>'delivery_discount')::numeric, 0);
+    v_hash := NULLIF(v_benefit->>'customer_key_hash', '');
+  ELSE
+    v_benefit := public.vortex_calculate_automatic_promotion(
+      p_store_id, p_client_phone, v_sale.items,
+      v_quote_row.delivery_fee, v_quote_row.delivery_discount,
+      'digital', v_order_id
+    );
+
+    IF COALESCE((v_benefit->>'promotion_applied')::boolean, false) THEN
+      v_discount_kind := 'promotion';
+      v_discount_id := v_benefit->>'promotion_id';
+      v_discount_label := v_benefit->>'promotion_name';
+      v_promotion_id := v_benefit->>'promotion_id';
+      v_promotion_name := v_benefit->>'promotion_name';
+      v_coupon_type := 'promotion:' || COALESCE(v_benefit->>'benefit', 'discount');
+      v_product_discount := COALESCE((v_benefit->>'product_discount')::numeric, 0);
+      v_delivery_discount := COALESCE((v_benefit->>'delivery_discount')::numeric, v_quote_row.delivery_discount);
+      v_hash := NULLIF(v_benefit->>'customer_key_hash', '');
+    ELSE
+      v_delivery_discount := v_quote_row.delivery_discount;
+    END IF;
+  END IF;
+
+  IF v_product_discount < 0 OR v_product_discount > COALESCE(v_sale.subtotal, 0)
+     OR v_delivery_discount < 0 OR v_delivery_discount > v_quote_row.delivery_fee THEN
+    RAISE EXCEPTION 'O desconto calculado ultrapassou os limites permitidos.';
+  END IF;
+
+  v_total := greatest(0, round(
+    COALESCE(v_sale.subtotal, 0) - v_product_discount
+    + v_quote_row.delivery_fee - v_delivery_discount, 2
+  ));
+
+  IF p_payment = 'Dinheiro' AND COALESCE(p_cash_given, 0) < v_total THEN
+    RAISE EXCEPTION 'O valor informado para pagamento em dinheiro é insuficiente para o total com entrega e descontos.';
+  END IF;
+
+  UPDATE public.vortex_sales_history
+  SET subtotal = v_sale.subtotal,
+      discount = v_product_discount,
+      total = v_total,
+      delivery_fee = v_quote_row.delivery_fee,
+      delivery_discount = v_delivery_discount,
+      courier_due = v_quote_row.courier_due,
+      customer_phone = v_phone_digits,
+      coupon_code = CASE WHEN v_discount_kind = 'coupon' THEN v_coupon_code ELSE NULL END,
+      coupon_type = v_coupon_type,
+      promotion_id = v_promotion_id,
+      promotion_name = v_promotion_name,
+      updated_at = now()
+  WHERE store_id = p_store_id AND id = v_order_id;
+
+  UPDATE public.vortex_kds_orders
+  SET subtotal = v_sale.subtotal,
+      discount = v_product_discount,
+      total = v_total,
+      delivery_fee = v_quote_row.delivery_fee,
+      delivery_discount = v_delivery_discount,
+      courier_due = v_quote_row.courier_due,
+      coupon_code = CASE WHEN v_discount_kind = 'coupon' THEN v_coupon_code ELSE NULL END,
+      coupon_type = v_coupon_type,
+      promotion_id = v_promotion_id,
+      promotion_name = v_promotion_name,
+      payment = p_payment,
+      cashgiven = CASE WHEN p_payment = 'Dinheiro' THEN COALESCE(p_cash_given, 0) ELSE cashgiven END,
+      change = CASE WHEN p_payment = 'Dinheiro' THEN greatest(0, COALESCE(p_cash_given, 0) - v_total) ELSE change END,
+      updated_at = now()
+  WHERE store_id = p_store_id AND id = v_order_id;
+
+  IF v_discount_kind IS NOT NULL THEN
+    UPDATE public.vortex_discount_redemptions
+    SET product_discount = v_product_discount,
+        delivery_discount = v_delivery_discount,
+        customer_key_hash = v_hash
+    WHERE store_id = p_store_id
+      AND order_id = v_order_id
+      AND discount_kind = v_discount_kind
+      AND discount_id = v_discount_id;
+  END IF;
+
+  UPDATE public.vortex_delivery_fee_quotes
+  SET consumed_at = now(), order_id = v_order_id
+  WHERE id = p_delivery_quote_id
+    AND store_id = p_store_id
+    AND quote_channel = 'public'
+    AND public_request_id = p_request_id
+    AND consumed_at IS NULL;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Esta cotação já foi utilizada em outro pedido.';
+  END IF;
+
+  RETURN v_base_result || jsonb_build_object(
+    'subtotal', v_sale.subtotal,
+    'discount', v_product_discount + v_delivery_discount,
+    'product_discount', v_product_discount,
+    'delivery_fee', v_quote_row.delivery_fee,
+    'delivery_discount', v_delivery_discount,
+    'courier_due', v_quote_row.courier_due,
+    'total', v_total,
+    'coupon_code', CASE WHEN v_discount_kind = 'coupon' THEN v_coupon_code ELSE NULL END,
+    'coupon_type', v_coupon_type,
+    'promotion_id', v_promotion_id,
+    'promotion_name', v_promotion_name
+  );
+END;
+$function$;
+
+-- As assinaturas antigas permitiam criar pedidos digitais sem uma cotação.
+-- A nova assinatura é a única exposta ao navegador; as funções antigas ficam
+-- disponíveis apenas para a chamada interna SECURITY DEFINER desta RPC.
+REVOKE ALL ON FUNCTION public.rpc_create_public_delivery_order(
+  uuid, text, text, text, text, numeric, text, jsonb, uuid, text
+) FROM PUBLIC, anon, authenticated;
+
+REVOKE ALL ON FUNCTION public.rpc_create_public_delivery_order(
+  uuid, text, text, text, text, numeric, text, jsonb, uuid
+) FROM PUBLIC, anon, authenticated;
+
+REVOKE ALL ON FUNCTION public.rpc_create_public_delivery_order(
+  uuid, text, text, text, text, numeric, text, jsonb, uuid, text, uuid
+) FROM PUBLIC;
+
+GRANT EXECUTE ON FUNCTION public.rpc_create_public_delivery_order(
+  uuid, text, text, text, text, numeric, text, jsonb, uuid, text, uuid
+) TO anon, authenticated, service_role;
+
+COMMIT;

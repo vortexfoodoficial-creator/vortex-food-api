@@ -937,6 +937,7 @@ Deno.serve(async (req: Request) => {
 
       return respond(200, {
         success: true,
+        subtotal,
         distance_km: distanceKm,
         delivery_fee: deliveryFee,
         delivery_discount: deliveryDiscount,

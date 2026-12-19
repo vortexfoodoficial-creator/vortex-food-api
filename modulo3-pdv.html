@@ -724,16 +724,15 @@
       document.getElementById('currentTimeHeader').innerText = new Date().toLocaleTimeString('pt-BR');
     }, 1000);
 
-    window.onload = function() {
-      loadStoreSettings();
+    window.onload = async function() {
+      // Identifica o estabelecimento antes de renderizar qualquer cache local.
+      if (typeof vortexGetCurrentStoreId === 'function') await vortexGetCurrentStoreId();
+      await loadStoreSettings();
+      // Reconcile gravações interrompidas antes de pré-carregar os pedidos.
+      if (typeof dbRetryPendingOrderSync === 'function') await dbRetryPendingOrderSync();
+      if (typeof prefetchKdsOrders === 'function') await prefetchKdsOrders();
       renderCatalog();
       handlePaymentChange(document.getElementById('pdvPaymentSelect').value);
-      // Reconcile gravações interrompidas antes de pré-carregar os pedidos.
-      if (typeof dbRetryPendingOrderSync === 'function') {
-        dbRetryPendingOrderSync().finally(() => prefetchKdsOrders());
-      } else {
-        prefetchKdsOrders();
-      }
     };
   </script>
 </body>

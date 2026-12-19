@@ -55,7 +55,7 @@
 9. `supabase/verification/20261160_manual_delivery_cancellation_compensation_checks.sql`
    - Adiciona verificações pós-implantação de colunas, índice de idempotência, permissões, RLS, SECURITY DEFINER e trigger de reversão de cupons/promoções.
 10. `supabase/preflight_delivery_promotions.sql`
-   - Atualiza o escopo da pré-verificação para cobrir também a migração 68; inclui definição de `rpc_get_kds_orders`, RPCs de estoque, fechamento de Mesa e privilégios das assinaturas antigas.
+   - Atualiza o escopo da pré-verificação para cobrir também a migração 68; inclui definições de KDS, estoque, fechamento de Mesa, RPCs de documentos da loja e colunas de `vortex_store_documents`.
 11. `supabase/migrations/20261161_secure_order_cancellation_rpc.sql`
    - Substitui a autorização baseada em associação a uma única loja por `p_store_id` explícito e valida `vortex_user_has_store_access` e permissões específicas no servidor.
    - Sincroniza KDS e histórico mesmo se apenas um deles já estava cancelado.
@@ -106,8 +106,8 @@
 - Branch confirmada: `feature/store-data-isolation`.
 - HEAD da branch feature: verificar o SHA diretamente na branch `feature/store-data-isolation` após este commit de documentação.
 - `main` permaneceu em `4e2226d75275813753b1d63063ff076f9c811b08`.
-- Comparação GitHub após as alterações de implementação e antes deste commit documental: branch feature divergente, 1561 commits à frente e 3 atrás de main; este commit deve elevar o ahead para 1562. Não sincronizar sem autorização.
-- Sintaxe JavaScript: `supabase.js`, `cliente-delivery.html`, `cliente-entrega.html`, `cliente-mesa.html`, `modulo3-pdv.html`, `modulo5-mesas.html`, `modulo7-8-kds-pedidos.html`, `modulo12-estoque.html`, `modulo-cupons.html`, `modulo21-delivery.html` e `modulo15-financeiro.html` e `modulo10-relatorios.html` passaram no parse estático após as últimas alterações.
+- Comparação GitHub após as alterações de implementação e antes deste commit documental: branch feature divergente, 1563 commits à frente e 3 atrás de main; este commit deve elevar o ahead para 1564. `main` continua em `4e2226d75275813753b1d63063ff076f9c811b08`. Não sincronizar sem autorização.
+- Sintaxe JavaScript: `supabase.js`, `cliente-delivery.html`, `cliente-entrega.html`, `cliente-mesa.html`, `modulo3-pdv.html`, `modulo5-mesas.html`, `modulo7-8-kds-pedidos.html`, `modulo12-estoque.html`, `modulo-cupons.html`, `modulo21-delivery.html`, `modulo22-motoboy.html`, `modulo15-financeiro.html` e `modulo10-relatorios.html` passaram no parse estático após as últimas alterações.
 - As 17 migrações pendentes (45, 47, 49, 50, 53, 56, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67 e 68) passaram na verificação lexical de aspas, delimitadores dollar-quote e parênteses; os 9 scripts de verificação (60–68) também passaram.
 - Não há execução PostgreSQL disponível nesta auditoria; a migração ainda precisa de validação em ambiente Supabase de teste.
 - Nenhuma migração foi aplicada; nenhuma Edge Function ou frontend foi implantado.
@@ -164,7 +164,7 @@ A sequência final deve ser revalidada como um pacote antes de qualquer implanta
 - [x] Preparada gravação transacional PDV+KDS e fechamento transacional de Mesa com venda, KDS, pagamento, estoque e liberação da comanda; adicionada recuperação de pendências e escopo local por loja. Falta teste integrado real.
 - [x] Preparado escopo de cache local por loja para vendas, KDS, comandas, estoque, catálogo, receitas, cupons, configurações e contas bancárias; falta validar com troca real de usuário/loja e modo offline.
 - [ ] Validar Financeiro/DRE/caixa/relatórios em teste real; contas bancárias agora sincronizam por documento da loja e lançamentos financeiros usam cache identificado por tenant.
-- [ ] Revisar isolamento, RLS, SECURITY DEFINER, grants e permissões em todas as RPCs novas/alteradas. A tabela de comandas agora usa `store_id` explícito e as caches locais são filtradas; falta revisar a definição real de `rpc_get_kds_orders`, `rpc_cancel_kds_item` e `rpc_update_kds_order_status` no preflight. O modelo atual continua sendo uma loja ativa por login.
+- [ ] Revisar isolamento, RLS, SECURITY DEFINER, grants e permissões em todas as RPCs novas/alteradas. A tabela de comandas agora usa `store_id` explícito e as caches locais são filtradas; falta revisar no preflight as definições reais de `rpc_get_kds_orders`, `rpc_cancel_kds_item`, `rpc_update_kds_order_status`, `rpc_get_store_document` e `rpc_save_store_document`, incluindo se aceitam a chave `financial_bank_accounts`. O modelo atual continua sendo uma loja ativa por login.
 - [ ] Rodar testes de integração para idempotência, concorrência, rollback e sincronização entre módulos.
 - [ ] Avaliar controle de concorrência otimista para alterações simultâneas da mesma comanda em dois dispositivos; o fechamento valida snapshot e pedidos KDS, mas o salvamento geral do carrinho ainda usa upsert.
 - [ ] Fazer checklist de implantação, com backups e verificações antes/depois, somente quando autorizado.

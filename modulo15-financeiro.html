@@ -1078,9 +1078,9 @@ function formatFloatToCurrency(num) {
       document.getElementById('dreCourierExpenses').innerText = courierPayoutLoadError ? 'Indisponível' : `R$ ${formatFloatToCurrency(courierExpenseTotal)}`;
       document.getElementById('dreCourierExpenses').title = courierPayoutLoadError
         ? 'Não foi possível consultar o financeiro das entregas; o resultado líquido está incompleto.'
-        : (courierUnpricedCount ? courierUnpricedCount + ' entrega(s) sem remuneração configurada não foram somadas.' : 'Custo reconhecido por entrega concluída, independentemente do repasse.');
+        : (courierUnpricedCount ? courierUnpricedCount + ' entrega(s) sem remuneração configurada não foram somadas.' : 'Inclui entregas concluídas e compensações manuais por cancelamento após saída, independentemente do repasse.');
       document.getElementById('dreCourierExpensesNote').innerText = courierPayoutLoadError
-        ? 'Atenção: os custos das entregas não foram consultados. O lucro líquido está indisponível.'
+        ? 'Atenção: os custos de entregas e compensações não foram consultados. O lucro líquido está indisponível.'
         : (courierUnpricedCount ? courierUnpricedCount + ' entrega(s) concluída(s) sem remuneração definida ficaram fora do cálculo.' : 'Custo reconhecido na conclusão da entrega; o status de pagamento não altera o custo do período.');
       document.getElementById('finProfitMargin').title = courierPayoutLoadError
         ? 'Atenção: custos de entregas não foram carregados.'

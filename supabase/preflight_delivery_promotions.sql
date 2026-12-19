@@ -124,6 +124,8 @@ WHERE n.nspname='public'
     'rpc_get_kds_orders',
     'rpc_create_pdv_order_atomic',
     'rpc_close_table_atomic',
+    'rpc_cancel_kds_item',
+    'rpc_update_kds_order_status',
     'rpc_get_table_carts',
     'rpc_save_table_cart'
   )
@@ -152,4 +154,12 @@ FROM pg_proc p
 JOIN pg_namespace n ON n.oid=p.pronamespace
 WHERE n.nspname='public'
   AND p.proname IN ('rpc_get_table_carts','rpc_save_table_cart')
+ORDER BY p.proname,p.oid::regprocedure::text;
+
+-- Definições de operações KDS críticas para revisar isolamento e sincronização.
+SELECT p.oid::regprocedure AS function_signature, pg_get_functiondef(p.oid) AS definition
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid=p.pronamespace
+WHERE n.nspname='public'
+  AND p.proname IN ('rpc_get_kds_orders','rpc_cancel_kds_item','rpc_update_kds_order_status')
 ORDER BY p.proname,p.oid::regprocedure::text;

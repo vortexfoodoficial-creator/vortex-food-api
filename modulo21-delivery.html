@@ -1865,8 +1865,9 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
                   '<button class="btn-secondary" type="button" onclick="resolveDispatchOccurrence(\'' + escapeDeliveryHtml(route.id) + '\',\'' + escapeDeliveryHtml(stop.order_id) + '\',\'retry\')">Tentar novamente</button>' +
                   '<button class="btn-secondary" type="button" onclick="resolveDispatchOccurrence(\'' + escapeDeliveryHtml(route.id) + '\',\'' + escapeDeliveryHtml(stop.order_id) + '\',\'returned\')">Registrar retorno</button></div>'
                 : '';
-              const cancellationCompensationAction = canManage && route.status === 'in_route' &&
-                  ['in_progress','occurrence'].includes(stop.status) && stop.order_status === 'cancelled'
+              const cancellationCompensationAction = canManage && Boolean(route.started_at) &&
+                  ['in_route','completed'].includes(route.status) &&
+                  ['in_progress','occurrence','returned'].includes(stop.status) && stop.order_status === 'cancelled'
                 ? '<button class="btn-secondary" type="button" style="margin-top:7px;border:1px solid var(--warning);" onclick="openDispatchActionModal(\'compensation\',\'' + escapeDeliveryHtml(route.id) + '\',\'' + escapeDeliveryHtml(stop.order_id) + '\')">Registrar decisão de compensação</button>'
                 : '';
               const paymentMethod = String(stop.payment_method || 'Não informado');

@@ -1900,29 +1900,50 @@ async function dbFetchTableCarts() {
   if (!supabase) return { data: null, error: new Error('Supabase não inicializado.') };
   const resolved = await vortexResolveStoreIdForWrite();
   if (resolved.error || !resolved.storeId) return { data: null, error: resolved.error || new Error('Estabelecimento ativo não identificado.') };
+
+  const currentStoreId = String(resolved.storeId);
+  const previousStoreId = localStorage.getItem('vortex_table_carts_store_id');
+  let localCarts = {};
+  try { localCarts = JSON.parse(localStorage.getItem('vortex_table_carts') || '{}') || {}; } catch (storageError) {}
+
+  // Se a conta/loja mudou, esvazia o cache ativo antes da chamada de rede.
+  // Assim, uma falha de conexão nunca mostra mesas de outro estabelecimento.
+  if (previousStoreId !== currentStoreId) {
+    if (Object.keys(localCarts).length) {
+      const archiveKey = previousStoreId
+        ? 'vortex_table_carts_archive_' + previousStoreId
+        : 'vortex_table_carts_archive_unscoped';
+      try { localStorage.setItem(archiveKey, JSON.stringify(localCarts)); } catch (storageError) {}
+    }
+    localStorage.setItem('vortex_table_carts', '{}');
+    localCarts = {};
+  }
+
   const { data, error } = await supabase.rpc('rpc_get_table_carts', { p_store_id: resolved.storeId });
   if (error) return { data: null, error };
   const remoteCarts = data && typeof data === 'object' ? data : {};
-  let localCarts = {};
-  try { localCarts = JSON.parse(localStorage.getItem('vortex_table_carts') || '{}') || {}; } catch (storageError) {}
-  const previousStoreId = localStorage.getItem('vortex_table_carts_store_id');
-  let mergedCarts = { ...remoteCarts };
+  const mergedCarts = { ...remoteCarts };
 
-  if (previousStoreId === String(resolved.storeId)) {
-    Object.entries(localCarts).forEach(([tableNumber,cart]) => {
-      if (cart && (cart.cloudSyncPending === true || cart.cloudSyncPendingDelete === true)) {
+  Object.entries(localCarts).forEach(([tableNumber,cart]) => {
+    if (cart && (cart.cloudSyncPending === true || cart.cloudSyncPendingDelete === true)) {
+      mergedCarts[tableNumber] = cart;
+    }
+  });
+
+  // Restaura somente pendências arquivadas que identificam esta mesma loja.
+  const currentArchiveKey = 'vortex_table_carts_archive_' + currentStoreId;
+  try {
+    const archived = JSON.parse(localStorage.getItem(currentArchiveKey) || '{}') || {};
+    Object.entries(archived).forEach(([tableNumber,cart]) => {
+      if (cart && (cart.cloudSyncPending === true || cart.cloudSyncPendingDelete === true) && !mergedCarts[tableNumber]) {
         mergedCarts[tableNumber] = cart;
       }
     });
-  } else if (Object.keys(localCarts).length) {
-    const archiveKey = previousStoreId
-      ? 'vortex_table_carts_archive_' + previousStoreId
-      : 'vortex_table_carts_archive_unscoped';
-    try { localStorage.setItem(archiveKey, JSON.stringify(localCarts)); } catch (storageError) {}
-  }
+    localStorage.removeItem(currentArchiveKey);
+  } catch (storageError) {}
 
   localStorage.setItem('vortex_table_carts', JSON.stringify(mergedCarts));
-  localStorage.setItem('vortex_table_carts_store_id', String(resolved.storeId));
+  localStorage.setItem('vortex_table_carts_store_id', currentStoreId);
   return { data: mergedCarts, error: null };
 }
 

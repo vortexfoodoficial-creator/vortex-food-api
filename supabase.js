@@ -1294,9 +1294,11 @@ async function dbRetryPendingStockConsumption() {
     );
     if (!preparing.length) return { attempted: 0, succeeded: 0, failed: 0 };
 
-    const results = await Promise.all(preparing.map(order =>
-      processStockConsumptionForOrder(order, { refresh: false })
-    ));
+    const results = [];
+    // Sequencial para reduzir contenção quando vários pedidos consomem os mesmos insumos.
+    for (const order of preparing) {
+      results.push(await processStockConsumptionForOrder(order, { refresh: false }));
+    }
     const failed = results.filter(result => !result || result.success !== true).length;
     const succeeded = results.length - failed;
     // Mesmo quando a RPC responde "já processado", atualizamos o cache: a

@@ -634,6 +634,12 @@ async function dbRetryPendingOrderSync() {
   }
 }
 
+if (typeof window !== 'undefined' && window.addEventListener) {
+  window.addEventListener('online', () => {
+    dbRetryPendingOrderSync().catch(error => console.warn('Falha ao retomar sincronização pendente:', error));
+  });
+}
+
 async function dbUpdateKdsOrder(orderId, updates) {
   const supabase = getSupabase();
   if (!supabase) return { data: null, error: new Error('Supabase não inicializado.') };

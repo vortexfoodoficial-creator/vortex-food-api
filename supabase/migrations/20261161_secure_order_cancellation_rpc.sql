@@ -4,6 +4,7 @@
 BEGIN;
 
 CREATE OR REPLACE FUNCTION public.rpc_cancel_order(
+  p_store_id uuid,
   p_order_id text,
   p_reason text DEFAULT 'Cancelado via Sistema'::text
 )
@@ -13,8 +14,6 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, auth
 AS $function$
 DECLARE
-  v_store_id uuid;
-  v_membership_count integer;
   v_current_status text;
   v_financial_status text;
   v_order_status text;
@@ -36,13 +35,8 @@ BEGIN
     RAISE EXCEPTION 'Pedido e motivo do cancelamento são obrigatórios.';
   END IF;
 
-  SELECT COUNT(*), MIN(m.store_id::text)::uuid
-    INTO v_membership_count, v_store_id
-  FROM public.vortex_store_members AS m
-  WHERE m.user_id=auth.uid() AND m.status='active';
-
-  IF v_membership_count<>1 OR v_store_id IS NULL THEN
-    RAISE EXCEPTION 'Não foi possível identificar uma única loja ativa para esta conta.';
+  IF p_store_id IS NULL OR NOT public.vortex_user_has_store_access(p_store_id) THEN
+    RAISE EXCEPTION 'Acesso ao estabelecimento não autorizado.';
   END IF;
 
   -- Ordem de bloqueio: rota -> parada -> KDS -> venda. Mantém consistência
@@ -51,7 +45,7 @@ BEGIN
   FROM public.vortex_delivery_routes r
   JOIN public.vortex_delivery_route_stops s
     ON s.store_id=r.store_id AND s.route_id=r.id
-  WHERE s.store_id=v_store_id AND s.order_id=p_order_id
+  WHERE s.store_id=p_store_id AND s.order_id=p_order_id
     AND s.status IN ('assigned','in_progress','occurrence')
     AND r.status IN ('assigned','in_route')
   ORDER BY r.created_at DESC
@@ -62,7 +56,7 @@ BEGIN
   IF v_has_route THEN
     SELECT * INTO v_stop
     FROM public.vortex_delivery_route_stops
-    WHERE store_id=v_store_id AND route_id=v_route.id AND order_id=p_order_id
+    WHERE store_id=p_store_id AND route_id=v_route.id AND order_id=p_order_id
     FOR UPDATE;
     v_has_stop := FOUND;
   END IF;
@@ -70,14 +64,14 @@ BEGIN
   SELECT origin,status
     INTO v_order_origin,v_order_status
   FROM public.vortex_kds_orders
-  WHERE store_id=v_store_id AND id=p_order_id
+  WHERE store_id=p_store_id AND id=p_order_id
   FOR UPDATE;
   v_has_order := FOUND;
 
   SELECT status,financial_status
     INTO v_current_status,v_financial_status
   FROM public.vortex_sales_history
-  WHERE store_id=v_store_id AND id=p_order_id
+  WHERE store_id=p_store_id AND id=p_order_id
   FOR UPDATE;
   v_has_sale := FOUND;
 
@@ -89,23 +83,23 @@ BEGIN
   IF v_order_origin='' AND v_has_sale THEN
     SELECT channel INTO v_order_origin
     FROM public.vortex_sales_history
-    WHERE store_id=v_store_id AND id=p_order_id;
+    WHERE store_id=p_store_id AND id=p_order_id;
   END IF;
 
   IF v_order_origin ILIKE '%Mesa%' THEN
     v_permission := (
-      public.vortex_user_has_permission(v_store_id,'tables.close')
-      OR public.vortex_user_has_permission(v_store_id,'pdv.cancel')
+      public.vortex_user_has_permission(p_store_id,'tables.close')
+      OR public.vortex_user_has_permission(p_store_id,'pdv.cancel')
     );
   ELSIF v_order_origin ILIKE '%Delivery%' THEN
     v_permission := (
-      public.vortex_user_has_permission(v_store_id,'delivery.manage')
-      OR public.vortex_user_has_permission(v_store_id,'pdv.cancel')
+      public.vortex_user_has_permission(p_store_id,'delivery.manage')
+      OR public.vortex_user_has_permission(p_store_id,'pdv.cancel')
     );
   ELSE
     v_permission := (
-      public.vortex_user_has_permission(v_store_id,'kds.cancel')
-      OR public.vortex_user_has_permission(v_store_id,'pdv.cancel')
+      public.vortex_user_has_permission(p_store_id,'kds.cancel')
+      OR public.vortex_user_has_permission(p_store_id,'pdv.cancel')
     );
   END IF;
 
@@ -120,7 +114,7 @@ BEGIN
         cancellation_reason=v_reason,
         cancelled_at=timezone('utc',now()),
         updated_at=timezone('utc',now())
-    WHERE store_id=v_store_id AND id=p_order_id;
+    WHERE store_id=p_store_id AND id=p_order_id;
     v_updated := v_updated OR FOUND;
   END IF;
 
@@ -132,12 +126,12 @@ BEGIN
         courier_member_id=NULL,
         courier='',
         updated_at=timezone('utc',now())
-    WHERE store_id=v_store_id AND id=p_order_id;
+    WHERE store_id=p_store_id AND id=p_order_id;
     v_updated := v_updated OR FOUND;
   ELSIF v_has_order THEN
     UPDATE public.vortex_kds_orders
     SET courier_member_id=NULL,courier='',updated_at=timezone('utc',now())
-    WHERE store_id=v_store_id AND id=p_order_id
+    WHERE store_id=p_store_id AND id=p_order_id
       AND (courier_member_id IS NOT NULL OR COALESCE(courier,'')<>'');
     v_updated := v_updated OR FOUND;
   END IF;
@@ -152,33 +146,33 @@ BEGIN
         occurrence_type='order_cancelled_before_dispatch',
         occurrence_notes=v_reason,
         updated_at=now()
-    WHERE store_id=v_store_id AND id=v_stop.id;
+    WHERE store_id=p_store_id AND id=v_stop.id;
     v_updated := true;
 
     INSERT INTO public.vortex_delivery_route_events(
       store_id,route_id,stop_id,order_id,actor_user_id,event_type,details
     ) VALUES (
-      v_store_id,v_route.id,v_stop.id,p_order_id,auth.uid(),
+      p_store_id,v_route.id,v_stop.id,p_order_id,auth.uid(),
       'order_cancelled_before_dispatch',
       jsonb_build_object('reason',v_reason,'compensation_amount',0,'previous_stop_status',v_stop.status)
     );
 
     IF NOT EXISTS (
       SELECT 1 FROM public.vortex_delivery_route_stops
-      WHERE store_id=v_store_id AND route_id=v_route.id
+      WHERE store_id=p_store_id AND route_id=v_route.id
         AND status IN ('assigned','in_progress','occurrence')
     ) THEN
       UPDATE public.vortex_delivery_routes
       SET status='cancelled',cancelled_at=COALESCE(cancelled_at,now()),
           route_version=route_version+1,updated_at=now()
-      WHERE store_id=v_store_id AND id=v_route.id;
+      WHERE store_id=p_store_id AND id=v_route.id;
       UPDATE public.vortex_delivery_courier_presence
       SET status='available',updated_at=now()
-      WHERE store_id=v_store_id AND courier_user_id=v_route.courier_user_id;
+      WHERE store_id=p_store_id AND courier_user_id=v_route.courier_user_id;
     ELSE
       UPDATE public.vortex_delivery_routes
       SET route_version=route_version+1,updated_at=now()
-      WHERE store_id=v_store_id AND id=v_route.id;
+      WHERE store_id=p_store_id AND id=v_route.id;
     END IF;
   END IF;
 
@@ -190,7 +184,8 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.rpc_cancel_order(text,text) FROM PUBLIC,anon;
-GRANT EXECUTE ON FUNCTION public.rpc_cancel_order(text,text) TO authenticated;
+REVOKE ALL ON FUNCTION public.rpc_cancel_order(text,text) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.rpc_cancel_order(uuid,text,text) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.rpc_cancel_order(uuid,text,text) TO authenticated;
 
 COMMIT;

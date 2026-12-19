@@ -1218,8 +1218,8 @@
         showNoticeModal('Sincronização de mesas pendente', 'Não foi possível confirmar a quantidade de mesas na nuvem. Os QR Codes públicos podem ficar indisponíveis até restabelecer a conexão.', '⚠️');
       }
       if (typeof dbFetchTableCarts === 'function') {
-        const localCarts = JSON.parse(localStorage.getItem('vortex_table_carts')) || {};
         const cartResult = await dbFetchTableCarts();
+        const localCarts = JSON.parse(localStorage.getItem('vortex_table_carts')) || {};
         if (!cartResult.error && cartResult.data) {
           tableCarts = cartResult.data;
           // Retenta liberações que foram pagas localmente, mas não confirmadas na nuvem.

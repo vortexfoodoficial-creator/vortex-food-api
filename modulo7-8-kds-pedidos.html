@@ -1420,10 +1420,11 @@
     }, 8000);
 
     window.onload = function() {
-      renderKds();
+      // Não renderiza cache local antes de identificar o tenant e reconciliar a nuvem.
       // Busca as configurações uma única vez; renderizações/polls não fazem RPC de settings.
       loadStoreSettings();
       (async () => {
+        if (typeof vortexGetCurrentStoreId === 'function') await vortexGetCurrentStoreId();
         if (typeof dbRetryPendingOrderSync === 'function') await dbRetryPendingOrderSync();
         await refreshKdsData();
         if (typeof dbRetryPendingStockConsumption === 'function') {

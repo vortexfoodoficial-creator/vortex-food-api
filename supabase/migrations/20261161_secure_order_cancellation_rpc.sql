@@ -9,7 +9,7 @@ CREATE OR REPLACE FUNCTION public.rpc_cancel_order(
 )
 RETURNS json
 LANGUAGE plpgsql
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = pg_catalog, public, auth
 AS $function$
 DECLARE

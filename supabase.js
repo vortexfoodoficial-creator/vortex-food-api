@@ -659,17 +659,54 @@ function vortexMarkFetchArraySource(items, cloudConfirmed) {
   return safeItems;
 }
 
+// Mantém caches locais separados por tenant. Registros pendentes sem store_id
+// são arquivados para revisão, nunca reenviados à loja atualmente selecionada.
+function vortexScopeLocalRows(cacheKey, rows, storeId) {
+  const currentStoreId = String(storeId || '');
+  const safeRows = Array.isArray(rows) ? rows : [];
+  const scoped = [];
+  const quarantine = safeRows.filter(row =>
+    row && row.cloudSyncPending === true &&
+    String(row.store_id || row.storeId || '') !== currentStoreId
+  );
+  if (quarantine.length) {
+    try {
+      const archiveKey = cacheKey + '_pending_archive';
+      const archive = JSON.parse(localStorage.getItem(archiveKey) || '[]');
+      const merged = new Map((Array.isArray(archive) ? archive : []).map(row =>
+        [String(row.store_id || row.storeId || 'unknown') + ':' + String(row.id), row]
+      ));
+      quarantine.forEach(row =>
+        merged.set(String(row.store_id || row.storeId || 'unknown') + ':' + String(row.id), row)
+      );
+      localStorage.setItem(archiveKey, JSON.stringify(Array.from(merged.values())));
+      console.warn('Registros pendentes de outro tenant foram arquivados e não serão reenviados:', cacheKey, quarantine.length);
+    } catch (error) {}
+  }
+  safeRows.forEach(row => {
+    if (row && String(row.store_id || row.storeId || '') === currentStoreId) scoped.push(row);
+  });
+  return scoped;
+}
+
 async function dbFetchSales() {
   const supabase = getSupabase();
   const storeId = await vortexGetCurrentStoreId();
   if (!storeId) return vortexMarkFetchArraySource([], false);
-  if (!supabase) return vortexMarkFetchArraySource(JSON.parse(localStorage.getItem('vortex_sales_history')) || [], false);
+  if (!supabase) {
+    let cached = [];
+    try { cached = JSON.parse(localStorage.getItem('vortex_sales_history') || '[]'); } catch (error) {}
+    const scoped = vortexScopeLocalRows('vortex_sales_history', cached, storeId);
+    localStorage.setItem('vortex_sales_history', JSON.stringify(scoped));
+    return vortexMarkFetchArraySource(scoped, false);
+  }
 
   const { data, error } = await supabase.from('vortex_sales_history').select('*').eq('store_id', storeId);
   if (error) return vortexMarkFetchArraySource(JSON.parse(localStorage.getItem('vortex_sales_history')) || [], false);
   if (!data) return vortexMarkFetchArraySource([], true);
 
   const mapped = data.map(item => ({
+    store_id: storeId,
     id: item.id,
     displayId: (() => { const candidate = item.display_id || item.displayId || item.code || null; if (candidate && !/^(pdv_|deliv_|mesa_)/i.test(String(candidate))) return candidate; return /^(pdv_|deliv_|mesa_)/i.test(String(item.id || '')) ? null : item.id; })(),
     client: item.client,
@@ -697,7 +734,8 @@ async function dbFetchSales() {
   let localPending = [];
   try {
     const cached = JSON.parse(localStorage.getItem('vortex_sales_history')) || [];
-    localPending = Array.isArray(cached) ? cached.filter(sale => sale && sale.cloudSyncPending === true) : [];
+    const scopedCached = vortexScopeLocalRows('vortex_sales_history', cached, storeId);
+    localPending = scopedCached.filter(sale => sale && sale.cloudSyncPending === true);
   } catch(e) {}
   const mergedSales = new Map(mapped.map(sale => [String(sale.id), sale]));
   // A nuvem vence quando já existe o mesmo ID: uma resposta perdida pode ter
@@ -1267,12 +1305,19 @@ async function dbFetchKdsOrders() {
   const supabase = getSupabase();
   const storeId = await vortexGetCurrentStoreId();
   if (!storeId) return [];
-  if (!supabase) return JSON.parse(localStorage.getItem('vortex_kds_orders')) || [];
+  if (!supabase) {
+    let cached = [];
+    try { cached = JSON.parse(localStorage.getItem('vortex_kds_orders') || '[]'); } catch (error) {}
+    const scoped = vortexScopeLocalRows('vortex_kds_orders', cached, storeId);
+    localStorage.setItem('vortex_kds_orders', JSON.stringify(scoped));
+    return scoped;
+  }
 
   const { data, error } = await supabase.rpc('rpc_get_kds_orders');
   if (error || !Array.isArray(data)) return JSON.parse(localStorage.getItem('vortex_kds_orders')) || [];
 
   const remoteMapped = data.map(item => ({
+    store_id: storeId,
     id: item.id,
     origin: item.origin,
     client: item.client,
@@ -1316,6 +1361,7 @@ async function dbFetchKdsOrders() {
   try {
     localOrders = JSON.parse(localStorage.getItem('vortex_kds_orders')) || [];
     if (!Array.isArray(localOrders)) localOrders = [];
+    localOrders = vortexScopeLocalRows('vortex_kds_orders', localOrders, storeId);
   } catch (e) {
     localOrders = [];
   }

@@ -86,3 +86,46 @@ WHERE table_schema = 'public'
     'vortex_table_carts'
   )
 ORDER BY table_name, ordinal_position;
+
+
+-- 8) Auditoria complementar de sincronização KDS/Estoque.
+-- Confirma a RPC de consumo seguro e a chave única exigida pelo ON CONFLICT.
+SELECT
+  indexname,
+  indexdef
+FROM pg_indexes
+WHERE schemaname='public' AND tablename='vortex_stock_movements'
+ORDER BY indexname;
+
+SELECT
+  store_id,
+  idempotency_key,
+  COUNT(*) AS duplicate_count
+FROM public.vortex_stock_movements
+WHERE idempotency_key IS NOT NULL
+GROUP BY store_id,idempotency_key
+HAVING COUNT(*)>1
+ORDER BY duplicate_count DESC;
+
+SELECT
+  p.oid::regprocedure AS function_signature,
+  p.prosecdef AS security_definer,
+  p.proconfig AS function_settings,
+  has_function_privilege('anon',p.oid,'EXECUTE') AS anon_can_execute,
+  has_function_privilege('authenticated',p.oid,'EXECUTE') AS authenticated_can_execute
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid=p.pronamespace
+WHERE n.nspname='public'
+  AND p.proname IN (
+    'rpc_consume_stock_for_order_secure',
+    'rpc_get_kds_orders',
+    'rpc_create_pdv_order_atomic'
+  )
+ORDER BY p.proname,p.oid::regprocedure::text;
+
+-- Definição da RPC de leitura do KDS: necessária para confirmar se o retorno
+-- inclui pedidos em todos os estados ou somente o recorte operacional.
+SELECT p.oid::regprocedure AS function_signature, pg_get_functiondef(p.oid) AS definition
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid=p.pronamespace
+WHERE n.nspname='public' AND p.proname='rpc_get_kds_orders';

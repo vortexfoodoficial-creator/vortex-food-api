@@ -133,11 +133,16 @@ BEGIN
       AND status IN ('assigned','in_progress','occurrence')
   ) THEN
     UPDATE public.vortex_delivery_routes
-    SET status='completed',completed_at=COALESCE(completed_at,now()),updated_at=now()
+    SET status='completed',completed_at=COALESCE(completed_at,now()),
+        route_version=route_version+1,updated_at=now()
     WHERE store_id=p_store_id AND id=p_route_id;
     UPDATE public.vortex_delivery_courier_presence
     SET status='available',updated_at=now()
     WHERE store_id=p_store_id AND courier_user_id=v_route.courier_user_id;
+  ELSE
+    UPDATE public.vortex_delivery_routes
+    SET route_version=route_version+1,updated_at=now()
+    WHERE store_id=p_store_id AND id=p_route_id;
   END IF;
 
   RETURN jsonb_build_object(

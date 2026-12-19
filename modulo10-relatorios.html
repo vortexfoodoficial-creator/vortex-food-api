@@ -1002,9 +1002,10 @@ function formatFloatToCurrency(num) {
       document.getElementById('currentTimeHeader').innerText = new Date().toLocaleTimeString('pt-BR');
     }, 1000);
 
-    window.onload = function() {
+    window.onload = async function() {
+      if (typeof vortexGetCurrentStoreId === 'function') await vortexGetCurrentStoreId();
       setQuickFilter('today');
-      initAndLoadReports();
+      await initAndLoadReports();
     };
   </script>
 </body>

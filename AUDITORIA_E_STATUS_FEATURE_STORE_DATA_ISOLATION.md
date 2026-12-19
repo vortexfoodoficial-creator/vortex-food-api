@@ -1,0 +1,101 @@
+# Auditoria e continuidade — feature/store-data-isolation
+
+Última atualização: 2026-12-19
+
+## Regras de trabalho
+
+- Trabalhar exclusivamente na branch `feature/store-data-isolation`.
+- Não alterar `main`, não sincronizar/rebasear/mesclar com `main`, não abrir PR e não publicar/deployar sem autorização expressa.
+- Não executar SQL no projeto Supabase: as migrações são preparadas no GitHub e o proprietário executa manualmente quando autorizado.
+- Não afirmar que algo foi aplicado, implantado ou testado em produção sem evidência.
+- Tratar KDS, Delivery, PDV, Histórico de Vendas, Financeiro, Estoque, Cupons/Promoções, Relatórios e Painel do Motoboy como fluxos interligados; mudanças devem ser auditadas ponta a ponta.
+
+## Decisões de produto confirmadas
+
+### Cancelamento após saída do entregador
+
+- Sem rastreamento GPS para apurar remuneração.
+- O proprietário/gestor autorizado decide manualmente o valor: zero, parcial ou integral/outro valor.
+- O Vortex registra a decisão e não arbitra a relação comercial.
+- Pedido cancelado não pode ser marcado como entrega concluída.
+- Compensação positiva aparece separadamente no extrato do entregador; decisão de R$ 0,00 fica no histórico operacional e não cria dívida financeira.
+- A parada cancelada não pode bloquear as demais entregas da rota.
+- A compensação não pode ser duplicada para a mesma parada.
+
+## Alterações já preparadas nesta rodada
+
+1. `supabase/migrations/20261160_manual_delivery_cancellation_compensation.sql`
+   - Adiciona tipo/data/notas ao ledger de pagamentos.
+   - Cria RPC de decisão manual protegida por `delivery.dispatch_manage`.
+   - Exige rota efetivamente iniciada e pedido já cancelado no KDS.
+   - Encerra somente a parada cancelada, libera a atribuição no KDS e conclui a rota/libera disponibilidade somente quando não houver outras paradas ativas.
+   - Registra evento auditável e cria lançamento financeiro somente quando o valor for maior que zero.
+   - Inclui compensações no mesmo extrato já usado pelo financeiro dos motoboys.
+
+2. `supabase.js`
+   - Expõe a nova RPC por `window.VortexDelivery.registerCancellationCompensation`.
+
+3. `modulo21-delivery.html`
+   - Adiciona ação para o gestor registrar a decisão quando o pedido cancelado ainda estiver em uma parada de rota iniciada.
+   - Atualiza o extrato para diferenciar entrega concluída de compensação por cancelamento.
+
+## Verificações feitas nesta rodada
+
+- Branch confirmada: `feature/store-data-isolation`.
+- HEAD confirmado após alterações: `265c8694dd10bb5a822b937c215d7a96684abc7d`.
+- `main` permaneceu em `4e2226d75275813753b1d63063ff076f9c811b08`.
+- Comparação GitHub: branch feature divergente, 1416 commits à frente e 3 atrás de main. Não sincronizar sem autorização.
+- Sintaxe JavaScript: `supabase.js` e script inline de `modulo21-delivery.html` passaram no parse estático.
+- Migração 60 passou na verificação lexical de aspas, delimitadores dollar-quote e parênteses.
+- Não há execução PostgreSQL disponível nesta auditoria; a migração ainda precisa de validação em ambiente Supabase de teste.
+- Nenhuma migração foi aplicada; nenhuma Edge Function ou frontend foi implantado.
+
+## Migrações preparadas anteriormente — ordem de implantação pendente
+
+1. `20261145_financial_and_discount_ledger.sql`
+2. `20261147_manual_delivery_coupon_engine.sql`
+3. `20261149_coupon_usage_reporting.sql`
+4. `20261150_automatic_promotion_engine.sql`
+5. `20261153_delivery_fee_quote_security.sql`
+6. Implantar Edge Function `calculate-delivery-distance/index.ts` (gateway Verify JWT desativado conforme `supabase/config.toml`; a função faz validação interna).
+7. `20261156_public_delivery_fee_quote_checkout.sql`
+8. `20261158_fix_delivery_item_cancellation_financials.sql`
+9. Implantar os frontends/JS revisados, incluindo `cliente-delivery.html`, `modulo21-delivery.html`, `modulo-cupons.html` e `supabase.js`.
+10. `20261159_enforce_delivery_fee_quote.sql` por último na sequência anterior.
+11. `20261160_manual_delivery_cancellation_compensation.sql` depois da 59 e antes do frontend que chama sua RPC.
+
+A sequência final deve ser revalidada como um pacote antes de qualquer implantação. Não executar parcialmente em produção.
+
+## Auditoria de sincronização — contrato de dados a verificar
+
+| Fluxo | Fonte/registro canônico | Consumidores que precisam refletir a mudança |
+|---|---|---|
+| Pedido público de delivery | KDS + sales_history, vinculados por store_id/order_id/public_request_id | Cliente, KDS, Delivery, Financeiro, Cupons/Promoções, Relatórios |
+| Pedido manual de delivery | RPC transacional de pedido + quote | KDS, sales_history, rota, Financeiro, cupons/promoções |
+| Itens cancelados | rpc_cancel_kds_item + order_item_events | KDS, sales_history, estoque, carrinho de mesa quando aplicável, descontos |
+| Rota/parada | vortex_delivery_routes / vortex_delivery_route_stops | Central Delivery, Painel do Motoboy, KDS (atribuição), histórico |
+| Entrega concluída | stop delivered + snapshots + courier ledger | KDS, histórico, extrato do motoboy, Financeiro/Relatórios |
+| Cancelamento após saída | stop cancelled + route event + ledger opcional | KDS, Delivery, Painel do Motoboy, extrato do entregador, histórico |
+| Cupons/promoções | redemption ledger | Checkout, sales_history, KDS, relatórios de uso, cancelamentos/estornos |
+
+## Pontos de auditoria ainda abertos
+
+- [ ] Validar a migração 60 em PostgreSQL/Supabase de teste, inclusive permissões, concorrência, duplicidade e fechamento de rota.
+- [ ] Confirmar que a consulta da central de rotas retorna `order_status` e que a UI exibe a ação somente para pedido realmente cancelado após saída.
+- [ ] Conferir o comportamento se a rota for transferida antes da decisão de compensação: garantir que o motoboy correto receba o lançamento.
+- [ ] Auditar a sincronização do cancelamento integral entre KDS e sales_history, distinguindo itens cobrados (`charge`) de itens concedidos (`waive`).
+- [ ] Conferir estoque, eventos de item, descontos e redemptions após cancelamento parcial/integral.
+- [ ] Validar o fluxo completo de checkout público: orçamento de entrega, hash/expiração/uso único, RPC, KDS, sales_history e ledger de desconto.
+- [ ] Validar o fluxo manual de delivery e a integração do quote com a RPC.
+- [ ] Auditar PDV, mesas/comandas, KDS e vendas para evitar gravação duplicada e divergência local/cloud.
+- [ ] Auditar Financeiro, DRE, fechamento de caixa, contas e relatórios para confirmar origem e exclusão/inclusão correta de cancelamentos e compensações.
+- [ ] Revisar isolamento multi-loja, RLS, SECURITY DEFINER, grants e permissões em todas as RPCs novas/alteradas.
+- [ ] Rodar testes de integração para idempotência, concorrência, rollback e sincronização entre módulos.
+- [ ] Fazer checklist de implantação, com backups e verificações antes/depois, somente quando autorizado.
+
+## Limitações de validação conhecidas
+
+- O repositório não tem suíte de testes automatizados identificada nas auditorias anteriores.
+- Não foi possível executar PostgreSQL, testes reais de RPC, Supabase Edge Functions ou navegador integrado nesta rodada.
+- Parse estático de JavaScript não comprova comportamento de runtime.
+- A migração 60 e as alterações de frontend ainda não estão implantadas.

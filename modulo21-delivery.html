@@ -583,6 +583,11 @@
     <div class="custom-modal-card">
       <div class="card-title"><span id="dispatchActionTitle">Confirmar operação</span><button class="btn-secondary" type="button" onclick="closeDispatchActionModal()">✕</button></div>
       <p id="dispatchActionDescription" style="font-size:.86rem;color:var(--text-muted);margin-bottom:12px;"></p>
+      <div class="form-group" id="dispatchCompensationAmountGroup" style="display:none;">
+        <label for="dispatchCompensationAmount">Compensação decidida pela loja (R$)</label>
+        <input id="dispatchCompensationAmount" type="number" min="0" max="10000" step="0.01" value="0" inputmode="decimal">
+        <div style="font-size:.72rem;color:var(--text-muted);margin-top:4px;">Use R$ 0,00 se a loja decidiu não pagar. O valor não é calculado por GPS.</div>
+      </div>
       <div class="form-group"><label for="dispatchActionNotes">Observação / motivo</label>
         <textarea id="dispatchActionNotes" rows="3" maxlength="500" style="width:100%;background:var(--bg-main);border:1px solid var(--border);color:var(--text-main);border-radius:8px;padding:10px;resize:vertical;"></textarea>
       </div>
@@ -1859,6 +1864,10 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
                   '<button class="btn-secondary" type="button" onclick="resolveDispatchOccurrence(\'' + escapeDeliveryHtml(route.id) + '\',\'' + escapeDeliveryHtml(stop.order_id) + '\',\'retry\')">Tentar novamente</button>' +
                   '<button class="btn-secondary" type="button" onclick="resolveDispatchOccurrence(\'' + escapeDeliveryHtml(route.id) + '\',\'' + escapeDeliveryHtml(stop.order_id) + '\',\'returned\')">Registrar retorno</button></div>'
                 : '';
+              const cancellationCompensationAction = canManage && route.status === 'in_route' &&
+                  ['in_progress','occurrence'].includes(stop.status) && stop.order_status === 'cancelled'
+                ? '<button class="btn-secondary" type="button" style="margin-top:7px;border:1px solid var(--warning);" onclick="openDispatchActionModal(\'compensation\',\'' + escapeDeliveryHtml(route.id) + '\',\'' + escapeDeliveryHtml(stop.order_id) + '\')">Registrar decisão de compensação</button>'
+                : '';
               const paymentMethod = String(stop.payment_method || 'Não informado');
               const paymentState = paymentMethod.toLowerCase()==='pix' ? (stop.payment_status==='paid'?'Pix pago':stop.payment_status==='pending'?'Pix pendente':'Pix sem situação informada') : paymentMethod==='Dinheiro'?'Cobrança em dinheiro':'Cobrança na entrega';
               const paymentDetails = '<div style="font-size:.72rem;color:var(--text-muted);margin-top:5px;">Pagamento: <strong>' + escapeDeliveryHtml(paymentMethod) + '</strong> · ' + paymentState + (stop.amount_due != null ? ' · Pedido: ' + Number(stop.amount_due).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}) : '') + (paymentMethod==='Dinheiro' ? ' · Cliente paga com: ' + Number(stop.cash_given||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}) + ' · Troco: ' + Number(stop.change||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'}) : '') + '</div>';
@@ -1897,7 +1906,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
                 '</div>' +
                 (stop.distance_km != null ? '<div style="font-size:.7rem;color:var(--text-muted);margin-top:3px;">Distância registrada: ' + Number(stop.distance_km).toLocaleString('pt-BR',{maximumFractionDigits:2}) + ' km</div>' : '') +
                 (stopTimeline ? '<details style="margin-top:6px;"><summary style="cursor:pointer;font-size:.7rem;font-weight:800;">Linha do tempo</summary>' + stopTimeline + '</details>' : '') +
-                deliveryEstimateMarkup + locationPrecisionMarkup + stopControls + occurrenceActions + deliveryFinishAction + '</div>';
+                deliveryEstimateMarkup + locationPrecisionMarkup + stopControls + occurrenceActions + cancellationCompensationAction + deliveryFinishAction + '</div>';
             }).join('') +
             (editableStops ? '<div style="border-top:1px solid var(--border);padding-top:9px;margin-top:6px;">' +
               '<label style="display:block;font-size:.72rem;margin-bottom:5px;" for="addStop_' + escapeDeliveryHtml(route.id) + '">Adicionar pedido pronto à rota</label>' +
@@ -2028,12 +2037,17 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
 
     function openDispatchActionModal(type,routeId,orderId) {
       dispatchPendingAction = {type,routeId,orderId};
+      const compensation = type === 'compensation';
       document.getElementById('dispatchActionTitle').textContent =
+        compensation ? 'Compensação por cancelamento após saída' :
         type === 'cancel' ? 'Cancelar rota não iniciada' : type === 'retry' ? 'Tentar entrega novamente' : 'Registrar retorno ao estabelecimento';
       document.getElementById('dispatchActionDescription').textContent =
+        compensation ? 'A loja decide o valor a pagar ao motoboy. O Vortex apenas registra a decisão e atualiza o financeiro.' :
         type === 'cancel' ? 'Os pedidos serão desvinculados e ficarão disponíveis para nova organização. Informe o motivo.' :
         type === 'retry' ? 'A parada voltará para a execução do motoboy.' :
         'A parada será encerrada como retorno. O pedido não será marcado como entregue.';
+      document.getElementById('dispatchCompensationAmountGroup').style.display = compensation ? 'block' : 'none';
+      document.getElementById('dispatchCompensationAmount').value = '0';
       document.getElementById('dispatchActionNotes').value = '';
       document.getElementById('dispatchActionNotes').placeholder = type === 'cancel' ? 'Motivo obrigatório (mínimo 3 caracteres)' : 'Observação opcional...';
       document.getElementById('dispatchActionModal').classList.add('active');
@@ -2057,8 +2071,13 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
       const action = dispatchPendingAction;
       const notes = document.getElementById('dispatchActionNotes').value.trim();
       const button = document.getElementById('dispatchActionConfirmButton');
+      const compensationAmount = Number(document.getElementById('dispatchCompensationAmount').value);
       if (action.type === 'cancel' && notes.length < 3) {
         showNoticeModal('Informe o motivo','Digite pelo menos 3 caracteres para justificar o cancelamento.','⚠️');
+        return;
+      }
+      if (action.type === 'compensation' && (!Number.isFinite(compensationAmount) || compensationAmount < 0 || compensationAmount > 10000)) {
+        showNoticeModal('Valor inválido','Informe um valor entre R$ 0,00 e R$ 10.000,00.','⚠️');
         return;
       }
       button.disabled = true;
@@ -2066,12 +2085,18 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
       try {
         const result = action.type === 'cancel'
           ? await window.VortexDelivery.cancelRoute(action.routeId,notes)
-          : await window.VortexDelivery.resolveOccurrence(action.routeId,action.orderId,action.type,notes);
+          : action.type === 'compensation'
+            ? await window.VortexDelivery.registerCancellationCompensation(action.routeId,action.orderId,compensationAmount,notes)
+            : await window.VortexDelivery.resolveOccurrence(action.routeId,action.orderId,action.type,notes);
         if (result.error) throw result.error;
         closeDispatchActionModal();
         if (action.type === 'cancel') {
           showNoticeModal('Rota cancelada','Os pedidos foram desvinculados da rota e continuam disponíveis para nova organização.','✅');
           await loadActiveOrders();
+        } else if (action.type === 'compensation') {
+          showNoticeModal('Decisão registrada','A parada foi encerrada como cancelada e o financeiro do entregador foi atualizado conforme o valor decidido pela loja.','✅');
+          await loadActiveOrders();
+          await loadCourierPayouts();
         } else {
           showNoticeModal('Ocorrência atualizada',action.type === 'retry' ? 'A parada voltou para a execução do motoboy.' : 'O retorno foi registrado. O pedido não foi marcado como entregue.','✅');
         }
@@ -2483,7 +2508,8 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
               const amount=row.amount==null?'Valor não definido':Number(row.amount).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
               const paid=row.payout_status==='paid';
               return '<div style="border-top:1px solid var(--border);padding:8px 0;font-size:.78rem;">' +
-                '<div><strong>Pedido #'+escapeDeliveryHtml(row.display_id||row.order_id)+'</strong> · '+dispatchDate(row.delivered_at)+'</div>' +
+                '<div><strong>Pedido #'+escapeDeliveryHtml(row.display_id||row.order_id)+'</strong> · '+dispatchDate(row.entry_at||row.delivered_at)+'</div>' +
+                '<div style="font-size:.7rem;color:var(--text-muted);margin-top:2px;">'+(row.entry_type==='cancellation_compensation'?'Compensação por cancelamento após saída':'Entrega concluída')+(row.decision_notes?' · '+escapeDeliveryHtml(row.decision_notes):'')+'</div>' +
                 '<div style="margin-top:3px;">Remuneração: <strong>'+amount+'</strong> · '+(paid?'<span style="color:var(--success);font-weight:800;">Pago</span>':(row.amount==null?'<span style="color:var(--text-muted);font-weight:800;">Sem remuneração calculada</span>':'<span style="color:var(--warning);font-weight:800;">Pendente</span>'))+'</div>' +
                 (paid?'<div style="font-size:.7rem;color:var(--text-muted);margin-top:3px;">Pago em '+dispatchDate(row.paid_at)+' · '+escapeDeliveryHtml(row.payment_method||'Forma não informada')+(row.payment_reference?' · Ref.: '+escapeDeliveryHtml(row.payment_reference):'')+'</div>':
                   (row.amount==null?'':'<button class="btn-secondary" type="button" style="margin-top:6px;" onclick="openCourierPayoutPaymentModal(\''+escapeDeliveryHtml(row.stop_id)+'\',\''+escapeDeliveryHtml(amount)+'\')">Registrar repasse pago</button>'))+

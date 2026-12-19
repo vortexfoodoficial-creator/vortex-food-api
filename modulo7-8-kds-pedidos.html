@@ -1423,11 +1423,18 @@
       renderKds();
       // Busca as configurações uma única vez; renderizações/polls não fazem RPC de settings.
       loadStoreSettings();
-      if (typeof dbRetryPendingOrderSync === 'function') {
-        dbRetryPendingOrderSync().finally(() => refreshKdsData());
-      } else {
-        refreshKdsData();
-      }
+      (async () => {
+        if (typeof dbRetryPendingOrderSync === 'function') await dbRetryPendingOrderSync();
+        await refreshKdsData();
+        if (typeof dbRetryPendingStockConsumption === 'function') {
+          const stockRetry = await dbRetryPendingStockConsumption();
+          if (stockRetry && stockRetry.failed > 0) {
+            showNoticeModal('Baixa de estoque pendente',
+              'Alguns pedidos já estão em preparo, mas a baixa dos ingredientes ainda não foi confirmada. O Vortex tentará novamente quando houver conexão. Confira o módulo de Estoque.',
+              '⚠️');
+          }
+        }
+      })().catch(error => console.error('Falha ao recuperar sincronização do KDS/estoque:', error));
     };
   </script>
 </body>

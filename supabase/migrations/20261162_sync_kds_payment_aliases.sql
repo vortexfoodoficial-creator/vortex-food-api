@@ -254,7 +254,14 @@ BEGIN
   -- As duas RPCs validam as permissões de venda e KDS. Como são chamadas
   -- dentro desta função, qualquer falha desfaz os dois registros.
   v_sale_result := public.rpc_create_sale(p_store_id,p_sale);
+  IF COALESCE((v_sale_result->>'success')::boolean,false) IS NOT TRUE THEN
+    RAISE EXCEPTION 'A venda não foi confirmada pelo servidor.';
+  END IF;
+
   v_order_result := public.rpc_create_kds_order(p_store_id,p_order);
+  IF COALESCE((v_order_result->>'success')::boolean,false) IS NOT TRUE THEN
+    RAISE EXCEPTION 'O pedido não foi confirmado pelo KDS.';
+  END IF;
 
   RETURN jsonb_build_object(
     'success',true,

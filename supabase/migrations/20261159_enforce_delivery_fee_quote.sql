@@ -1,7 +1,7 @@
 -- VORTEX FOOD
 -- Ativa a proteção de gravação de delivery manual e público somente depois que
 -- as RPCs de cotação, a Edge Function e os dois frontends estiverem atualizados.
--- Ordem: migrações 20261145, 47, 49, 50 e 53 -> Edge Function -> migrações 20261156, 20261158, 20261160 e 20261161 -> frontends -> esta migração 20261159 por último.
+-- Ordem: migrações 20261145, 47, 49, 50 e 53 -> Edge Function -> migrações 20261156, 20261158, 20261160, 20261161 e 20261162 -> frontends -> esta migração 20261159 por último.
 
 BEGIN;
 

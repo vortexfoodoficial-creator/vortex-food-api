@@ -781,6 +781,9 @@ async function dbRetryPendingOrderSync() {
 
   try {
     return await vortexPendingOrderSyncPromise;
+  } catch (error) {
+    console.warn('A rotina de recuperação de sincronização não foi concluída:', error);
+    return { attempted: 0, synced: 0, failed: 1, error };
   } finally {
     vortexPendingOrderSyncPromise = null;
   }

@@ -1805,7 +1805,7 @@ async function dbFetchTableCarts() {
   if (!supabase) return { data: null, error: new Error('Supabase não inicializado.') };
   const resolved = await vortexResolveStoreIdForWrite();
   if (resolved.error || !resolved.storeId) return { data: null, error: resolved.error || new Error('Estabelecimento ativo não identificado.') };
-  const { data, error } = await supabase.rpc('rpc_get_table_carts');
+  const { data, error } = await supabase.rpc('rpc_get_table_carts', { p_store_id: resolved.storeId });
   if (error) return { data: null, error };
   return { data: data && typeof data === 'object' ? data : {}, error: null };
 }
@@ -1818,6 +1818,7 @@ async function dbSaveTableCart(tableNumber, cartData) {
   const cartPayload = cartData == null ? null : { ...cartData };
   if (cartPayload) delete cartPayload.cloudSyncPending;
   const { data, error } = await supabase.rpc('rpc_save_table_cart', {
+    p_store_id: resolved.storeId,
     p_table_number: Number(tableNumber),
     p_cart: cartPayload
   });

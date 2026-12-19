@@ -4,7 +4,7 @@ BEGIN;
 
 ALTER TABLE public.vortex_delivery_courier_ledger
   ADD COLUMN IF NOT EXISTS entry_type text NOT NULL DEFAULT 'delivery',
-  ADD COLUMN IF NOT EXISTS entry_at timestamptz DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS entry_at timestamptz,
   ADD COLUMN IF NOT EXISTS decision_notes text;
 
 ALTER TABLE public.vortex_delivery_courier_ledger
@@ -13,12 +13,42 @@ ALTER TABLE public.vortex_delivery_courier_ledger
   ADD CONSTRAINT vortex_delivery_courier_ledger_entry_type_check
   CHECK (entry_type IN ('delivery','cancellation_compensation'));
 
+ALTER TABLE public.vortex_delivery_courier_ledger
+  ALTER COLUMN entry_at DROP DEFAULT;
+
 UPDATE public.vortex_delivery_courier_ledger
-SET entry_at=COALESCE(entry_at,delivered_at,created_at)
+SET entry_at=COALESCE(entry_at,delivered_at,created_at,now())
 WHERE entry_at IS NULL;
 
 ALTER TABLE public.vortex_delivery_courier_ledger
+  ALTER COLUMN entry_at SET NOT NULL,
   ALTER COLUMN delivered_at DROP NOT NULL;
+
+-- Compatibilidade com a RPC de recuperação histórica: quando um lançamento
+-- antigo é reconstruído, a data do evento vem de delivered_at, não do momento
+-- em que o ledger foi recuperado.
+CREATE OR REPLACE FUNCTION public.vortex_set_delivery_courier_ledger_entry_at()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public
+AS $function$
+BEGIN
+  IF NEW.entry_at IS NULL THEN
+    NEW.entry_at := COALESCE(NEW.delivered_at,NEW.created_at,now());
+  END IF;
+  RETURN NEW;
+END;
+$function$;
+
+DROP TRIGGER IF EXISTS vortex_delivery_courier_ledger_entry_at_sync
+  ON public.vortex_delivery_courier_ledger;
+CREATE TRIGGER vortex_delivery_courier_ledger_entry_at_sync
+BEFORE INSERT ON public.vortex_delivery_courier_ledger
+FOR EACH ROW
+EXECUTE FUNCTION public.vortex_set_delivery_courier_ledger_entry_at();
+
+REVOKE ALL ON FUNCTION public.vortex_set_delivery_courier_ledger_entry_at()
+  FROM PUBLIC,anon,authenticated;
 
 CREATE INDEX IF NOT EXISTS vortex_delivery_courier_ledger_entry_date_idx
   ON public.vortex_delivery_courier_ledger(store_id,entry_at DESC);

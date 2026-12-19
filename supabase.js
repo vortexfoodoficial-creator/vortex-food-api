@@ -2207,7 +2207,12 @@ async function vortexGetSubscription(storeId) {
 
 async function vortexGetCurrentStoreId() {
   const supabase = getSupabase();
-  if (!supabase) return null;
+  if (!supabase) {
+    window.VORTEX_ACTIVE_STORE_ID = null;
+    window.VORTEX_ACTIVE_USER_ID = null;
+    try { localStorage.removeItem('vortex_active_store_id'); } catch (storageError) {}
+    return null;
+  }
   const { data: userData, error: userError } = await supabase.auth.getUser();
   if (userError || !userData || !userData.user) {
     window.VORTEX_ACTIVE_STORE_ID = null;

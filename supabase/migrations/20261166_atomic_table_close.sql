@@ -5,7 +5,7 @@ BEGIN;
 
 CREATE OR REPLACE FUNCTION public.rpc_close_table_atomic(
   p_store_id uuid,
-  p_table_number text,
+  p_table_number integer,
   p_sale jsonb,
   p_order_ids text[],
   p_payment_method text,
@@ -19,7 +19,7 @@ SET search_path = pg_catalog,public,auth
 AS $function$
 DECLARE
   v_sale_id text;
-  v_table_number text;
+  v_table_number integer;
   v_table_digits text;
   v_payment text;
   v_cashgiven numeric(14,2);
@@ -40,9 +40,9 @@ BEGIN
     RAISE EXCEPTION 'Acesso não autorizado para fechar esta comanda.';
   END IF;
 
-  v_table_number := NULLIF(BTRIM(p_table_number),'');
+  v_table_number := p_table_number;
   v_sale_id := NULLIF(BTRIM(p_sale->>'id'),'');
-  IF v_table_number IS NULL OR v_sale_id IS NULL THEN
+  IF v_table_number IS NULL OR v_table_number NOT BETWEEN 1 AND 200 OR v_sale_id IS NULL THEN
     RAISE EXCEPTION 'Número da mesa e identificador da venda são obrigatórios.';
   END IF;
   IF jsonb_typeof(p_sale) IS DISTINCT FROM 'object'
@@ -105,7 +105,7 @@ BEGIN
     RAISE EXCEPTION 'O histórico de vendas não confirmou o fechamento.';
   END IF;
 
-  v_table_digits := regexp_replace(v_table_number,'[^0-9]','','g');
+  v_table_digits := regexp_replace(v_table_number::text,'[^0-9]','','g');
   FOREACH v_order_id IN ARRAY p_order_ids LOOP
     SELECT * INTO v_order
     FROM public.vortex_kds_orders
@@ -124,7 +124,7 @@ BEGIN
       IF ltrim(v_table_digits,'0') IS DISTINCT FROM ltrim(v_order_digits,'0') THEN
         RAISE EXCEPTION 'Pedido KDS % pertence a outra mesa.',v_order_id;
       END IF;
-    ELSIF lower(BTRIM(v_order.origin)) <> lower('Mesa '||v_table_number) THEN
+    ELSIF lower(BTRIM(v_order.origin)) <> lower('Mesa '||v_table_number::text) THEN
       RAISE EXCEPTION 'Pedido KDS % pertence a outra mesa.',v_order_id;
     END IF;
 
@@ -158,7 +158,7 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION public.rpc_close_table_atomic(uuid,text,jsonb,text[],text,numeric,numeric)
+REVOKE ALL ON FUNCTION public.rpc_close_table_atomic(uuid,integer,jsonb,text[],text,numeric,numeric)
   FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.rpc_close_table_atomic(uuid,text,jsonb,text[],text,numeric,numeric)
   TO authenticated;

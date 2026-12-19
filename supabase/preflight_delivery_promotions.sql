@@ -127,7 +127,9 @@ WHERE n.nspname='public'
     'rpc_cancel_kds_item',
     'rpc_update_kds_order_status',
     'rpc_get_table_carts',
-    'rpc_save_table_cart'
+    'rpc_save_table_cart',
+    'rpc_get_store_document',
+    'rpc_save_store_document'
   )
 ORDER BY p.proname,p.oid::regprocedure::text;
 
@@ -163,3 +165,17 @@ JOIN pg_namespace n ON n.oid=p.pronamespace
 WHERE n.nspname='public'
   AND p.proname IN ('rpc_get_kds_orders','rpc_cancel_kds_item','rpc_update_kds_order_status')
 ORDER BY p.proname,p.oid::regprocedure::text;
+
+-- Confirma que as RPCs genéricas de documentos aceitam chaves por loja
+-- (incluindo financial_bank_accounts) e validam acesso/permissão no servidor.
+SELECT p.oid::regprocedure AS function_signature, pg_get_functiondef(p.oid) AS definition
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid=p.pronamespace
+WHERE n.nspname='public'
+  AND p.proname IN ('rpc_get_store_document','rpc_save_store_document')
+ORDER BY p.proname,p.oid::regprocedure::text;
+
+SELECT column_name, data_type, is_nullable
+FROM information_schema.columns
+WHERE table_schema='public' AND table_name='vortex_store_documents'
+ORDER BY ordinal_position;

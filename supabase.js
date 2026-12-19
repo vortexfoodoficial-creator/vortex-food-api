@@ -2039,8 +2039,25 @@ async function dbFetchTableCarts() {
 }
 
 async function dbSaveTableCart(tableNumber, cartData) {
+  const tableKey = String(Number(tableNumber));
+  const markLocal = pending => {
+    try {
+      const local = JSON.parse(localStorage.getItem('vortex_table_carts') || '{}') || {};
+      if (cartData == null) {
+        if (pending) local[tableKey] = { ...(local[tableKey] || {}), cloudSyncPendingDelete: true };
+        else delete local[tableKey];
+      } else {
+        local[tableKey] = { ...cartData, cloudSyncPending: !!pending, cloudSyncPendingDelete: false };
+      }
+      localStorage.setItem('vortex_table_carts', JSON.stringify(local));
+    } catch (storageError) {}
+  };
+
   const supabase = getSupabase();
-  if (!supabase) return { data: null, error: new Error('Supabase não inicializado.') };
+  if (!supabase) {
+    markLocal(true);
+    return { data: null, error: new Error('Supabase não inicializado.') };
+  }
   const resolved = await vortexResolveStoreIdForWrite();
   if (resolved.error || !resolved.storeId) return { data: null, error: resolved.error || new Error('Estabelecimento ativo não identificado.') };
   const cacheStoreId = localStorage.getItem('vortex_table_carts_store_id');
@@ -2057,6 +2074,7 @@ async function dbSaveTableCart(tableNumber, cartData) {
     p_table_number: Number(tableNumber),
     p_cart: cartPayload
   });
+  markLocal(!!error);
   return { data, error };
 }
 

@@ -1392,7 +1392,12 @@ async function dbRetryPendingStockConsumption() {
       if (!order || !order.id || order.cloudSyncPending === true) return false;
       const status = String(order.status || '').toLowerCase();
       const isFinishedTableOrder = status === 'finished' && /^Mesa\s/i.test(String(order.origin || ''));
-      return status === 'preparing' || isFinishedTableOrder;
+      const orderDay = String(order.date || '').slice(0,10);
+      const todayDay = new Date().toISOString().slice(0,10);
+      const ageDays = orderDay ? Math.floor((Date.parse(todayDay)-Date.parse(orderDay))/86400000) : 9999;
+      // Finished tables are reconciled only for the last 3 days; the atomic
+      // close handles all new closures, avoiding a full historical rescan.
+      return status === 'preparing' || (isFinishedTableOrder && ageDays >= 0 && ageDays <= 3);
     });
     if (!preparing.length) return { attempted: 0, succeeded: 0, failed: 0 };
 

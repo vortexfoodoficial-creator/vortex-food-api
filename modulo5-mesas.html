@@ -1028,6 +1028,7 @@
       }
 
       const total = Number(newSaleRecord.total) || 0;
+      const closeDate = newSaleRecord.date || getLocalDateStr(new Date());
       const payment = newSaleRecord.pay_method || newSaleRecord.payMethod || 'PIX';
       const changeVal = Number(newSaleRecord.changeValue) || 0;
       const mesaOrderIds = Array.from(new Set((currentData.orderIds || []).map(id => String(id))));
@@ -1058,7 +1059,7 @@
       // somar duas vezes quando o navegador repete uma tentativa idempotente.
       const history = JSON.parse(localStorage.getItem('vortex_sales_history') || '[]');
       const todaysSales = history
-        .filter(sale => String(sale.date || '') === String(dateStr) &&
+        .filter(sale => String(sale.date || '') === String(closeDate) &&
           String(sale.status || '').toLowerCase() !== 'cancelled' &&
           String(sale.financialStatus || sale.financial_status || '').toLowerCase() !== 'reversed')
         .reduce((sum,sale) => sum + (Number(sale.total) || 0),0);

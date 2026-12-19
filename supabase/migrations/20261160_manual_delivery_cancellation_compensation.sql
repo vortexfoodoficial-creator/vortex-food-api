@@ -125,8 +125,8 @@ BEGIN
     END IF;
   END IF;
 
-  IF v_stop.status NOT IN ('in_progress','occurrence') THEN
-    RAISE EXCEPTION 'A parada não está em andamento nem possui ocorrência pendente.';
+  IF v_stop.status NOT IN ('in_progress','occurrence','returned') THEN
+    RAISE EXCEPTION 'A parada precisa estar em andamento, em ocorrência ou ter sido registrada como retorno.';
   END IF;
 
   SELECT * INTO v_order

@@ -122,7 +122,10 @@ WHERE n.nspname='public'
     'rpc_adjust_stock_item',
     'rpc_save_stock_items',
     'rpc_get_kds_orders',
-    'rpc_create_pdv_order_atomic'
+    'rpc_create_pdv_order_atomic',
+    'rpc_close_table_atomic',
+    'rpc_get_table_carts',
+    'rpc_save_table_cart'
   )
 ORDER BY p.proname,p.oid::regprocedure::text;
 
@@ -139,3 +142,14 @@ SELECT p.oid::regprocedure AS function_signature, pg_get_functiondef(p.oid) AS d
 FROM pg_proc p
 JOIN pg_namespace n ON n.oid=p.pronamespace
 WHERE n.nspname='public' AND p.proname='rpc_save_stock_items';
+
+-- Assinaturas antigas de carrinho sem store_id: devem ficar sem EXECUTE
+-- para authenticated após a migração 20261168.
+SELECT
+  p.oid::regprocedure AS function_signature,
+  has_function_privilege('authenticated',p.oid,'EXECUTE') AS authenticated_can_execute
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid=p.pronamespace
+WHERE n.nspname='public'
+  AND p.proname IN ('rpc_get_table_carts','rpc_save_table_cart')
+ORDER BY p.proname,p.oid::regprocedure::text;

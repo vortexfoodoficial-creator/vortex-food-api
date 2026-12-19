@@ -3317,13 +3317,18 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         const { data, error } = ordersResult;
         if (error) throw error;
         if (!Array.isArray(data)) return;
+        const activeStoreId = String(window.VORTEX_ACTIVE_STORE_ID || localStorage.getItem('vortex_active_store_id') || '');
+        if (!activeStoreId) return;
+        const scopedRemoteData = data
+          .filter(order => !order.store_id || String(order.store_id) === activeStoreId)
+          .map(order => ({ ...order, store_id: activeStoreId }));
         const paymentStatusByOrder = {};
         if (paymentResult && !paymentResult.error && Array.isArray(paymentResult.data)) {
           paymentResult.data.forEach(item => { paymentStatusByOrder[String(item.order_id)] = item; });
         }
 
         if (isDeliveryAccount) {
-          const assignedOrders = data
+          const assignedOrders = scopedRemoteData
             .filter(order => String(order.courier_member_id || '') === String(window.VORTEX_AUTH_CONTEXT?.user_id || ''))
             .map(order => ({
               ...order,
@@ -3338,10 +3343,10 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         if (Date.now() - deliveryLastLocalMutationAt < 2500) return;
         const currentLocal = readLocalKdsOrders();
         const localById = new Map(currentLocal.map(order => [String(order.id), order]));
-        const remoteIds = new Set(data.map(r => String(r.id)));
+        const remoteIds = new Set(scopedRemoteData.map(r => String(r.id)));
 
         const mergedMap = new Map();
-        data.forEach(remoteOrder => {
+        scopedRemoteData.forEach(remoteOrder => {
           const localOrder = localById.get(String(remoteOrder.id)) || {};
           const finalDisplayId = remoteOrder.displayId || remoteOrder.displayid || localOrder.displayId || localOrder.displayid || null;
           const paymentInfo = paymentStatusByOrder[String(remoteOrder.id)] || {};

@@ -336,7 +336,7 @@
         const total = known.reduce((sum,item) => sum + Number(item.amount || 0),0);
         const pending = payouts.filter(item => item.amount == null).length;
         const paymentCounts = rows.reduce((counts,row) => { const method=String(row.payment_method||'').toLowerCase(); if(method==='pix' && row.payment_status==='paid') counts.pixPaid++; else if(method==='pix') counts.pixPending++; else if(method==='dinheiro') counts.cash++; else if(method) counts.card++; return counts; },{pixPaid:0,pixPending:0,cash:0,card:0});
-        summary.innerHTML = '<div class="meta-label">Remuneração das entregas</div><div class="meta-value" style="color:var(--success)">' +
+        summary.innerHTML = '<div class="meta-label">Remuneração e compensações</div><div class="meta-value" style="color:var(--success)">' +
           money(total) + '</div><div class="small muted" style="margin-top:5px;">A receber: ' + money(pendingAmount) + ' · Já recebido: ' + money(paidAmount) +
           ' · ' + pending + ' lançamento(s) sem valor definido</div>' +
           (payoutLoadError ? '<div class="small" style="color:var(--warning);margin-top:5px;">Financeiro ainda não sincronizado: ' + escapeHtml(payoutLoadError) + '</div>' : '') +

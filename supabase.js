@@ -418,11 +418,15 @@ async function dbSaveSale(saleData) {
   if (error) console.error('Erro ao salvar venda:', error);
 
   try {
-    const localRecord = { ...record, cloudSyncPending: !!error };
     let localHistory = JSON.parse(localStorage.getItem('vortex_sales_history')) || [];
     const idx = localHistory.findIndex(s => String(s.id) === String(record.id));
-    if (idx >= 0) localHistory[idx] = { ...localHistory[idx], ...localRecord };
-    else localHistory.unshift(localRecord);
+    if (idx >= 0) {
+      // Reenvio idempotente confirma a existência, mas não pode reverter
+      // status/itens que já mudaram no KDS ou no histórico financeiro.
+      localHistory[idx] = { ...localHistory[idx], cloudSyncPending: !!error };
+    } else {
+      localHistory.unshift({ ...record, cloudSyncPending: !!error });
+    }
     localStorage.setItem('vortex_sales_history', JSON.stringify(localHistory));
   } catch(e) {}
 
@@ -527,11 +531,10 @@ async function dbSaveKdsOrder(orderData) {
   if (error) console.error('Erro ao salvar KDS:', error);
 
   try {
-    const localRecord = { ...record, cloudSyncPending: !!error };
     let localKds = JSON.parse(localStorage.getItem('vortex_kds_orders')) || [];
     const idx = localKds.findIndex(o => String(o.id) === String(record.id));
-    if (idx >= 0) localKds[idx] = { ...localKds[idx], ...localRecord };
-    else localKds.unshift(localRecord);
+    if (idx >= 0) localKds[idx] = { ...localKds[idx], cloudSyncPending: !!error };
+    else localKds.unshift({ ...record, cloudSyncPending: !!error });
     localStorage.setItem('vortex_kds_orders', JSON.stringify(localKds));
   } catch(e) {}
 
@@ -547,8 +550,12 @@ async function dbSaveKdsOrderMinimal(orderData) {
   const record = {
     store_id: resolved.storeId, id: String(orderData.id), displayId: orderData.displayId || orderData.displayid || null, origin: orderData.origin || 'Balcão',
     client: orderData.client || 'Cliente Balcão', address: orderData.address || '',
-    payment: orderData.payment || 'Dinheiro', time: orderData.time || '',
+    payment: orderData.payment || 'Dinheiro',
+    cashgiven: Number(orderData.cashGiven ?? orderData.cashgiven ?? 0) || 0,
+    change: Number(orderData.change ?? orderData.changeValue ?? 0) || 0,
+    time: orderData.time || '',
     date: orderData.date || new Date().toISOString().slice(0, 10),
+    dateformatted: orderData.dateFormatted || orderData.dateformatted || '',
     items: Array.isArray(orderData.items) ? orderData.items.map((item,index) => ({ ...item, itemId: item.itemId || item.item_id || (String(orderData.id) + '_item_' + (index + 1)) })) : [], total: Number(orderData.total) || 0,
     subtotal: Number(orderData.subtotal) || 0, discount: Number(orderData.discount) || 0,
     delivery_fee: Number(orderData.deliveryFee ?? orderData.delivery_fee ?? 0) || 0,
@@ -560,11 +567,10 @@ async function dbSaveKdsOrderMinimal(orderData) {
   };
   const { data, error } = await supabase.rpc('rpc_create_kds_order', { p_store_id: resolved.storeId, p_order: record });
   try {
-    const localRecord = { ...record, cloudSyncPending: !!error };
     let localOrders = JSON.parse(localStorage.getItem('vortex_kds_orders')) || [];
     const index = localOrders.findIndex(order => String(order.id) === String(record.id));
-    if (index >= 0) localOrders[index] = { ...localOrders[index], ...localRecord };
-    else localOrders.unshift(localRecord);
+    if (index >= 0) localOrders[index] = { ...localOrders[index], cloudSyncPending: !!error };
+    else localOrders.unshift({ ...record, cloudSyncPending: !!error });
     localStorage.setItem('vortex_kds_orders', JSON.stringify(localOrders));
   } catch(e) {}
   return { data, error };

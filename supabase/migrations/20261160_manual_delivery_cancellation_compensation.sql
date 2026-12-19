@@ -70,6 +70,8 @@ DECLARE
   v_stop public.vortex_delivery_route_stops%ROWTYPE;
   v_order public.vortex_kds_orders%ROWTYPE;
   v_ledger_id uuid;
+  v_existing_amount numeric(12,2);
+  v_existing_decision boolean := false;
   v_notes text := left(trim(COALESCE(p_notes,'')),500);
 BEGIN
   IF auth.uid() IS NULL
@@ -97,7 +99,33 @@ BEGIN
   FROM public.vortex_delivery_route_stops
   WHERE store_id=p_store_id AND route_id=p_route_id AND order_id=p_order_id
   FOR UPDATE;
-  IF NOT FOUND OR v_stop.status NOT IN ('in_progress','occurrence') THEN
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Parada da rota não encontrada.';
+  END IF;
+
+  -- Reenvio após timeout devolve a decisão já registrada, inclusive R$ 0,00.
+  IF v_stop.status='cancelled' AND v_stop.occurrence_type='order_cancelled_after_dispatch' THEN
+    SELECT (details->>'compensation_amount')::numeric
+      INTO v_existing_amount
+    FROM public.vortex_delivery_route_events
+    WHERE store_id=p_store_id AND route_id=p_route_id AND stop_id=v_stop.id
+      AND event_type='order_cancelled_after_dispatch'
+    ORDER BY created_at DESC
+    LIMIT 1;
+    v_existing_decision := FOUND;
+    IF v_existing_decision THEN
+      SELECT id INTO v_ledger_id
+      FROM public.vortex_delivery_courier_ledger
+      WHERE store_id=p_store_id AND stop_id=v_stop.id;
+      RETURN jsonb_build_object(
+        'success',true,'already_registered',true,'stop_id',v_stop.id,
+        'order_id',p_order_id,'compensation_amount',COALESCE(v_existing_amount,0),
+        'ledger_id',v_ledger_id,'stop_status','cancelled'
+      );
+    END IF;
+  END IF;
+
+  IF v_stop.status NOT IN ('in_progress','occurrence') THEN
     RAISE EXCEPTION 'A parada não está em andamento nem possui ocorrência pendente.';
   END IF;
 

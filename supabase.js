@@ -673,9 +673,9 @@ async function dbSaveKdsOrderMinimal(orderData) {
   const record = {
     store_id: resolved.storeId, id: String(orderData.id), displayId: orderData.displayId || orderData.displayid || null, origin: orderData.origin || 'Balcão',
     client: orderData.client || 'Cliente Balcão', address: orderData.address || '',
-    payment: orderData.payment || 'Dinheiro',
-    paymethod: orderData.payment || orderData.paymethod || orderData.pay_method || 'Dinheiro',
-    pay_method: orderData.payment || orderData.pay_method || orderData.paymethod || 'Dinheiro',
+    payment: orderData.payment || orderData.payMethod || orderData.paymethod || orderData.pay_method || 'Dinheiro',
+    paymethod: orderData.payment || orderData.payMethod || orderData.paymethod || orderData.pay_method || 'Dinheiro',
+    pay_method: orderData.payment || orderData.payMethod || orderData.pay_method || orderData.paymethod || 'Dinheiro',
     cashgiven: Number(orderData.cashGiven ?? orderData.cashgiven ?? 0) || 0,
     change: Number(orderData.change ?? orderData.changeValue ?? 0) || 0,
     time: orderData.time || '',

@@ -1201,8 +1201,14 @@
     }, 1000);
 
     window.onload = async function() {
+      const activeStoreId = await vortexGetCurrentStoreId();
+      if (!activeStoreId) {
+        tableCarts = {};
+        localStorage.setItem('vortex_table_carts','{}');
+        renderMesas();
+        return;
+      }
       loadStoreSettings();
-      await vortexGetCurrentStoreId();
       if (typeof dbRetryPendingOrderSync === 'function') {
         await dbRetryPendingOrderSync();
       }

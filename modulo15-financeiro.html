@@ -752,10 +752,16 @@ function formatFloatToCurrency(num) {
       if (type === 'bank') {
         let banks = JSON.parse(localStorage.getItem('vortex_bank_accounts')) || [];
         banks = banks.filter(b => String(b.id) !== String(id));
-        localStorage.setItem('vortex_bank_accounts', JSON.stringify(banks));
+        const bankSaveResult = typeof dbSaveBankAccounts === 'function'
+          ? await dbSaveBankAccounts(banks)
+          : { error: new Error('Sincronização de contas bancárias indisponível.') };
+        if (bankSaveResult?.error) {
+          showCustomAlert('Exclusão não confirmada', 'A conta bancária continua cadastrada na nuvem. Tente novamente quando a conexão estiver disponível.', '⚠️');
+          return;
+        }
         closeConfirmDelete();
         await loadFinancialData(true);
-        showCustomAlert('Removido', 'Conta bancária excluída.', '🗑️');
+        showCustomAlert('Removido', 'Conta bancária excluída e sincronizada.', '🗑️');
         return;
       }
       if (type === 'socio' || type === 'entry') {
@@ -796,10 +802,16 @@ function formatFloatToCurrency(num) {
         banks.push({ id: 'bk_' + Date.now(), name, balance });
       }
 
-      localStorage.setItem('vortex_bank_accounts', JSON.stringify(banks));
+      const bankSaveResult = typeof dbSaveBankAccounts === 'function'
+        ? await dbSaveBankAccounts(banks)
+        : { error: new Error('Sincronização de contas bancárias indisponível.') };
+      if (bankSaveResult?.error) {
+        showCustomAlert('Não foi possível sincronizar', 'A conta bancária não foi confirmada na nuvem. Seus dados locais foram preservados; tente novamente.', '⚠️');
+        return;
+      }
       closeBankModal();
       await loadFinancialData(true);
-      showCustomAlert('Sucesso!', editId ? 'Conta bancária atualizada com sucesso.' : 'Conta bancária cadastrada com sucesso.', '🏦');
+      showCustomAlert('Sucesso!', editId ? 'Conta bancária atualizada e sincronizada.' : 'Conta bancária cadastrada e sincronizada.', '🏦');
     }
 
     async function saveSocioOperation() {
@@ -903,6 +915,7 @@ function formatFloatToCurrency(num) {
      */
     async function loadFinancialData(forceRefresh = false) {
       applyTheme();
+      if (typeof dbFetchBankAccounts === 'function') await dbFetchBankAccounts();
 
       const settings = JSON.parse(localStorage.getItem('vortex_store_settings')) || { storeName: 'MEU ESTABELECIMENTO' };
       document.getElementById('sidebarStoreName').innerText = settings.storeName || 'MEU ESTABELECIMENTO';

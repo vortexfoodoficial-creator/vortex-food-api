@@ -2055,7 +2055,8 @@ async function dbSaveTableCart(tableNumber, cartData) {
 
   const supabase = getSupabase();
   if (!supabase) {
-    markLocal(true);
+    const activeStoreId = localStorage.getItem('vortex_active_store_id');
+    if (activeStoreId && localStorage.getItem('vortex_table_carts_store_id') === activeStoreId) markLocal(true);
     return { data: null, error: new Error('Supabase não inicializado.') };
   }
   const resolved = await vortexResolveStoreIdForWrite();

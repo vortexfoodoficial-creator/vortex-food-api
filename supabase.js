@@ -643,6 +643,12 @@ async function dbCloseTableAtomic(saleData, tableNumber, orderIds, paymentMethod
     localStorage.setItem('vortex_kds_orders', JSON.stringify(orders));
   } catch (storageError) {}
 
+  const [cloudStock, cloudMovements] = await Promise.all([
+    typeof dbFetchStock === 'function' ? dbFetchStock() : Promise.resolve(null),
+    typeof dbFetchStockMovements === 'function' ? dbFetchStockMovements() : Promise.resolve(null)
+  ]);
+  if (Array.isArray(cloudStock)) localStorage.setItem('vortex_stock_items', JSON.stringify(cloudStock));
+  if (Array.isArray(cloudMovements)) localStorage.setItem('vortex_stock_movements', JSON.stringify(cloudMovements));
   await Promise.all([dbFetchSales(), dbFetchKdsOrders()]);
   return { data, error: null, items: saleItems };
 }
@@ -1382,9 +1388,12 @@ async function dbRetryPendingStockConsumption() {
     if (typeof dbFetchKdsOrders === 'function') await dbFetchKdsOrders();
     let orders = [];
     try { orders = JSON.parse(localStorage.getItem('vortex_kds_orders') || '[]'); } catch (error) {}
-    const preparing = (Array.isArray(orders) ? orders : []).filter(order =>
-      order && order.id && order.cloudSyncPending !== true && String(order.status || '').toLowerCase() === 'preparing'
-    );
+    const preparing = (Array.isArray(orders) ? orders : []).filter(order => {
+      if (!order || !order.id || order.cloudSyncPending === true) return false;
+      const status = String(order.status || '').toLowerCase();
+      const isFinishedTableOrder = status === 'finished' && /^Mesa\s/i.test(String(order.origin || ''));
+      return status === 'preparing' || isFinishedTableOrder;
+    });
     if (!preparing.length) return { attempted: 0, succeeded: 0, failed: 0 };
 
     const results = [];

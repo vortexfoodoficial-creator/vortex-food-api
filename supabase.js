@@ -2206,10 +2206,34 @@ async function vortexGetSubscription(storeId) {
 }
 
 async function vortexGetCurrentStoreId() {
-  if (window.VORTEX_ACTIVE_STORE_ID) return String(window.VORTEX_ACTIVE_STORE_ID);
+  const supabase = getSupabase();
+  if (!supabase) return null;
+  const { data: userData, error: userError } = await supabase.auth.getUser();
+  if (userError || !userData || !userData.user) {
+    window.VORTEX_ACTIVE_STORE_ID = null;
+    window.VORTEX_ACTIVE_USER_ID = null;
+    try { localStorage.removeItem('vortex_active_store_id'); } catch (storageError) {}
+    return null;
+  }
+
+  const userId = String(userData.user.id);
+  if (window.VORTEX_ACTIVE_STORE_ID && String(window.VORTEX_ACTIVE_USER_ID || '') === userId) {
+    return String(window.VORTEX_ACTIVE_STORE_ID);
+  }
+
   const context = await vortexGetCurrentStoreContext();
-  if (context.error || !context.store) return null;
-  return String(context.store.id);
+  if (context.error || !context.store) {
+    window.VORTEX_ACTIVE_STORE_ID = null;
+    window.VORTEX_ACTIVE_USER_ID = userId;
+    try { localStorage.removeItem('vortex_active_store_id'); } catch (storageError) {}
+    return null;
+  }
+
+  const storeId = String(context.store.id);
+  window.VORTEX_ACTIVE_STORE_ID = storeId;
+  window.VORTEX_ACTIVE_USER_ID = userId;
+  try { localStorage.setItem('vortex_active_store_id', storeId); } catch (storageError) {}
+  return storeId;
 }
 
 async function vortexGetCurrentStoreContext() {

@@ -495,7 +495,7 @@ async function dbSavePdvOrderAtomic(saleData, orderData, options = {}) {
     origin: orderData.origin || saleRecord.channel || 'Balcão',
     client: orderData.client || saleRecord.client,
     address: orderData.address || '',
-    payment: orderData.payment || paymentMethod,
+    payment: paymentMethod,
     paymethod: paymentMethod,
     pay_method: paymentMethod,
     cashgiven: Number(orderData.cashGiven ?? orderData.cashgiven ?? 0) || 0,
@@ -517,12 +517,12 @@ async function dbSavePdvOrderAtomic(saleData, orderData, options = {}) {
     updated_at: new Date().toISOString()
   };
 
-  const markPending = (key, record) => {
+  const markPending = (key, record, pending = true) => {
     try {
       const rows = JSON.parse(localStorage.getItem(key) || '[]');
       const index = rows.findIndex(row => String(row.id) === orderId);
-      if (index >= 0) rows[index] = { ...rows[index], cloudSyncPending: true };
-      else rows.unshift({ ...record, cloudSyncPending: true });
+      if (index >= 0) rows[index] = { ...rows[index], cloudSyncPending: !!pending };
+      else rows.unshift({ ...record, cloudSyncPending: !!pending });
       localStorage.setItem(key, JSON.stringify(rows));
     } catch (error) {}
   };
@@ -546,8 +546,8 @@ async function dbSavePdvOrderAtomic(saleData, orderData, options = {}) {
       dbFetchKdsOrders()
     ]);
   } else {
-    markPending('vortex_sales_history', { ...saleRecord, cloudSyncPending: false });
-    markPending('vortex_kds_orders', { ...kdsRecord, cloudSyncPending: false });
+    markPending('vortex_sales_history', saleRecord, false);
+    markPending('vortex_kds_orders', kdsRecord, false);
     // O próximo fetch remoto removerá a marca pendente se ambos os registros existirem.
   }
 

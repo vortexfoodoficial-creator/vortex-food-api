@@ -9,7 +9,7 @@ BEGIN
   INTO v_source;
 
   IF v_source IS NULL THEN
-    RAISE EXCEPTION 'FALHA: rpc_cancel_order(text,text) não encontrada.';
+    RAISE EXCEPTION 'FALHA: rpc_cancel_order(uuid,text,text) não encontrada.';
   END IF;
 
   IF position('vortex_user_has_permission' IN v_source)=0 THEN

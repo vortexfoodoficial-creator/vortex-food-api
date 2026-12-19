@@ -89,7 +89,7 @@ BEGIN
   END IF;
 
   -- Valor zero também é auditado no evento, mas não cria uma dívida artificial no extrato.
-  IF p_amount>0 THEN
+  IF round(p_amount,2)>0 THEN
     INSERT INTO public.vortex_delivery_courier_ledger(
       store_id,stop_id,route_id,order_id,courier_user_id,amount,rule_label,
       distance_km,delivered_at,entry_type,entry_at,decision_notes
@@ -119,7 +119,7 @@ BEGIN
     'order_cancelled_after_dispatch',
     jsonb_build_object(
       'compensation_amount',round(p_amount,2),
-      'compensation_decision',CASE WHEN p_amount=0 THEN 'none' ELSE 'manual' END,
+      'compensation_decision',CASE WHEN round(p_amount,2)=0 THEN 'none' ELSE 'manual' END,
       'ledger_id',v_ledger_id,
       'notes',v_notes,
       'previous_stop_status',v_stop.status,

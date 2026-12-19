@@ -1940,19 +1940,34 @@ async function dbFetchCustomers() {
 }
 
 async function dbFetchRecipes() {
-  // A nuvem é a fonte principal das fichas técnicas; o cache é específico
-  // do estabelecimento/usuário e serve apenas como contingência offline.
-  const cloud = await dbFetchStoreDocument('recipes');
-  if (Array.isArray(cloud)) {
-    try { localStorage.setItem('vortex_recipes_catalog', JSON.stringify(cloud)); } catch (error) {}
-    return cloud;
-  }
-  try {
-    const cached = JSON.parse(localStorage.getItem('vortex_recipes_catalog') || '[]');
-    return Array.isArray(cached) ? cached : [];
-  } catch (error) {
+  // A nuvem é a fonte principal; o cache offline nunca atravessa estabelecimentos.
+  const storeId = await vortexGetCurrentStoreId();
+  if (!storeId) {
+    localStorage.setItem('vortex_recipes_catalog','[]');
+    localStorage.removeItem('vortex_recipes_catalog_store_id');
     return [];
   }
+  const cloud = await dbFetchStoreDocument('recipes');
+  if (Array.isArray(cloud)) {
+    try {
+      localStorage.setItem('vortex_recipes_catalog', JSON.stringify(cloud));
+      localStorage.setItem('vortex_recipes_catalog_store_id', String(storeId));
+    } catch (error) {}
+    return cloud;
+  }
+  const cacheStoreId = localStorage.getItem('vortex_recipes_catalog_store_id');
+  if (cacheStoreId === String(storeId)) {
+    try {
+      const cached = JSON.parse(localStorage.getItem('vortex_recipes_catalog') || '[]');
+      return Array.isArray(cached) ? cached : [];
+    } catch (error) { return []; }
+  }
+  try {
+    const old = localStorage.getItem('vortex_recipes_catalog');
+    if (old) localStorage.setItem('vortex_recipes_catalog_archive_' + (cacheStoreId || 'unscoped'), old);
+  } catch (error) {}
+  localStorage.setItem('vortex_recipes_catalog','[]');
+  return [];
 }
 
 /* Documentos JSON separados por estabelecimento para módulos sem tabela própria. */

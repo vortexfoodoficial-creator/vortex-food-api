@@ -1854,6 +1854,43 @@ async function dbFetchCoupons() {
   }
   return null;
 }
+ 
+async function dbSaveBankAccounts(accounts) {
+  const storeId = await vortexGetCurrentStoreId();
+  if (!storeId) return { data: null, error: new Error('Estabelecimento ativo não identificado.') };
+  const payload = Array.isArray(accounts) ? accounts : [];
+  const result = await dbSaveStoreDocument('financial_bank_accounts', payload);
+  if (!result?.error) {
+    localStorage.setItem('vortex_bank_accounts', JSON.stringify(payload));
+    localStorage.setItem('vortex_bank_accounts_store_id', String(storeId));
+  }
+  return result;
+}
+
+async function dbFetchBankAccounts() {
+  const storeId = await vortexGetCurrentStoreId();
+  if (!storeId) {
+    localStorage.setItem('vortex_bank_accounts','[]');
+    localStorage.removeItem('vortex_bank_accounts_store_id');
+    return [];
+  }
+  const data = await dbFetchStoreDocument('financial_bank_accounts');
+  if (Array.isArray(data)) {
+    localStorage.setItem('vortex_bank_accounts', JSON.stringify(data));
+    localStorage.setItem('vortex_bank_accounts_store_id', String(storeId));
+    return data;
+  }
+  if (localStorage.getItem('vortex_bank_accounts_store_id') === String(storeId)) {
+    try { return JSON.parse(localStorage.getItem('vortex_bank_accounts') || '[]'); } catch (error) {}
+  }
+  const old = localStorage.getItem('vortex_bank_accounts');
+  if (old) {
+    try { localStorage.setItem('vortex_bank_accounts_archive_' + (localStorage.getItem('vortex_bank_accounts_store_id') || 'unscoped'), old); } catch (error) {}
+  }
+  localStorage.setItem('vortex_bank_accounts','[]');
+  return [];
+}
+
 
 async function dbSaveLoyalty(data) {
   return await dbSaveStoreDocument('loyalty', data && typeof data === 'object' ? data : {});

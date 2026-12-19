@@ -38,7 +38,7 @@
    - Adiciona `dbSavePdvOrderAtomic`, reconciliação do cache local com a nuvem e repetição automática de gravações pendentes ao abrir PDV/Mesas/KDS ou recuperar conexão.
 
 3. `modulo21-delivery.html`
-   - Adiciona ação para o gestor registrar a decisão quando o pedido cancelado ainda estiver em uma parada de rota iniciada.
+   - Adiciona ação para o gestor registrar a decisão quando o pedido cancelado ainda estiver em uma parada de rota iniciada ou registrada como retorno.
    - Atualiza o extrato para diferenciar entrega concluída de compensação por cancelamento.
 4. `modulo22-motoboy.html`
    - Exibe as compensações separadamente no histórico/financeiro do próprio entregador, inclusive quando não há entrega concluída no período.
@@ -55,7 +55,7 @@
 9. `supabase/verification/20261160_manual_delivery_cancellation_compensation_checks.sql`
    - Adiciona verificações pós-implantação de colunas, índice de idempotência, permissões, RLS, SECURITY DEFINER e trigger de reversão de cupons/promoções.
 10. `supabase/preflight_delivery_promotions.sql`
-   - Atualiza o escopo da pré-verificação para cobrir também a migração 61.
+   - Atualiza o escopo da pré-verificação para cobrir também a migração 62.
 11. `supabase/migrations/20261161_secure_order_cancellation_rpc.sql`
    - Substitui a autorização baseada em associação a uma única loja por `p_store_id` explícito e valida `vortex_user_has_store_access` e permissões específicas no servidor.
    - Sincroniza KDS e histórico mesmo se apenas um deles já estava cancelado.
@@ -70,11 +70,11 @@
 ## Verificações feitas nesta rodada
 
 - Branch confirmada: `feature/store-data-isolation`.
-- HEAD confirmado após alterações: `265c8694dd10bb5a822b937c215d7a96684abc7d`.
+- HEAD da branch feature: consultar o commit mais recente no GitHub; este documento é atualizado junto com as alterações.
 - `main` permaneceu em `4e2226d75275813753b1d63063ff076f9c811b08`.
 - Comparação GitHub antes desta atualização documental: branch feature divergente, 1436 commits à frente e 3 atrás de main. Não sincronizar sem autorização.
-- Sintaxe JavaScript: `supabase.js`, `cliente-delivery.html`, `modulo21-delivery.html`, `modulo22-motoboy.html`, `modulo15-financeiro.html` e `modulo10-relatorios.html` passaram no parse estático.
-- As migrações 56, 58, 60 e 61 e os scripts de verificação passaram na verificação lexical de aspas, delimitadores dollar-quote e parênteses.
+- Sintaxe JavaScript: `supabase.js`, `cliente-delivery.html`, `modulo3-pdv.html`, `modulo5-mesas.html`, `modulo7-8-kds-pedidos.html`, `modulo21-delivery.html`, `modulo22-motoboy.html`, `modulo15-financeiro.html` e `modulo10-relatorios.html` passaram no parse estático.
+- As migrações 56, 58, 60, 61 e 62 e os scripts de verificação passaram na verificação lexical de aspas, delimitadores dollar-quote e parênteses.
 - Não há execução PostgreSQL disponível nesta auditoria; a migração ainda precisa de validação em ambiente Supabase de teste.
 - Nenhuma migração foi aplicada; nenhuma Edge Function ou frontend foi implantado.
 
@@ -88,13 +88,12 @@
 6. Implantar Edge Function `calculate-delivery-distance/index.ts` (gateway Verify JWT desativado conforme `supabase/config.toml`; a função faz validação interna).
 7. `20261156_public_delivery_fee_quote_checkout.sql`
 8. `20261158_fix_delivery_item_cancellation_financials.sql`
-9. Implantar os frontends/JS revisados, incluindo `cliente-delivery.html`, `modulo21-delivery.html`, `modulo-cupons.html` e `supabase.js`.
-10. `20261160_manual_delivery_cancellation_compensation.sql` depois da 58.
-11. `20261161_secure_order_cancellation_rpc.sql` depois da 60; atualiza o cancelamento integral com verificação de permissão e sincronização de paradas pré-despacho.
-12. `20261162_sync_kds_payment_aliases.sql` depois da 61.
-13. Implantar os frontends/JS revisados somente depois das migrações 60, 61 e 62.
-14. `20261159_enforce_delivery_fee_quote.sql` por último, depois que a Edge Function e o frontend de checkout público estiverem publicados; esta continua sendo a migração final de enforcement.
-15. Executar as verificações `20261160_manual_delivery_cancellation_compensation_checks.sql`, `20261161_order_cancellation_security_checks.sql` e `20261162_pdv_kds_atomic_checks.sql` após as respectivas migrações.
+9. `20261160_manual_delivery_cancellation_compensation.sql` depois da 58.
+10. `20261161_secure_order_cancellation_rpc.sql` depois da 60; atualiza o cancelamento integral com verificação de permissão e sincronização de paradas pré-despacho.
+11. `20261162_sync_kds_payment_aliases.sql` depois da 61; sincroniza aliases de pagamento e cria a RPC transacional PDV+KDS.
+12. Implantar os frontends/JS revisados somente depois das migrações 60, 61 e 62.
+13. `20261159_enforce_delivery_fee_quote.sql` por último, depois que a Edge Function e o frontend de checkout público estiverem publicados; esta continua sendo a migração final de enforcement.
+14. Executar as verificações `20261160_manual_delivery_cancellation_compensation_checks.sql`, `20261161_order_cancellation_security_checks.sql` e `20261162_pdv_kds_atomic_checks.sql` após as respectivas migrações.
 
 A sequência final deve ser revalidada como um pacote antes de qualquer implantação. Não executar parcialmente em produção.
 

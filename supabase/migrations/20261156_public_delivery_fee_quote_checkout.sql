@@ -181,6 +181,15 @@ BEGIN
       END IF;
     END IF;
 
+    -- Completa a chave de idempotência no histórico da venda também.
+    UPDATE public.vortex_sales_history
+    SET public_request_id=p_request_id,updated_at=now()
+    WHERE store_id=p_store_id AND id=v_order_id
+      AND (public_request_id IS NULL OR public_request_id=p_request_id);
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'A chave de idempotência deste pedido não pôde ser sincronizada no histórico de vendas.';
+    END IF;
+
     IF jsonb_array_length(p_items) <> jsonb_array_length(v_order.items)
        OR v_order.address IS DISTINCT FROM left(btrim(COALESCE(p_address, '')), 500)
        OR v_order.payment IS DISTINCT FROM p_payment
@@ -332,7 +341,8 @@ BEGIN
   END IF;
 
   UPDATE public.vortex_sales_history
-  SET subtotal = v_sale.subtotal,
+  SET public_request_id = p_request_id,
+      subtotal = v_sale.subtotal,
       discount = v_product_discount,
       total = v_total,
       delivery_fee = v_quote_row.delivery_fee,

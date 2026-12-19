@@ -725,12 +725,39 @@ async function dbRetryPendingOrderSync() {
     let sales = [], orders = [];
     try { sales = JSON.parse(localStorage.getItem('vortex_sales_history') || '[]'); } catch (error) {}
     try { orders = JSON.parse(localStorage.getItem('vortex_kds_orders') || '[]'); } catch (error) {}
-    const pendingSales = (Array.isArray(sales) ? sales : []).filter(row => row && row.id && row.cloudSyncPending === true);
-    const pendingOrders = (Array.isArray(orders) ? orders : []).filter(row => row && row.id && row.cloudSyncPending === true);
-    const tasks = [
-      ...pendingSales.map(row => dbSaveSale({ ...row, itemsAlreadyEnriched: true })),
-      ...pendingOrders.map(row => dbSaveKdsOrderMinimal(row))
-    ];
+    const allSales = Array.isArray(sales) ? sales : [];
+    const allOrders = Array.isArray(orders) ? orders : [];
+    const pendingSales = allSales.filter(row => row && row.id && row.cloudSyncPending === true);
+    const pendingOrders = allOrders.filter(row => row && row.id && row.cloudSyncPending === true);
+    const pendingIds = new Set([
+      ...pendingSales.map(row => String(row.id)),
+      ...pendingOrders.map(row => String(row.id))
+    ]);
+    const tasks = [];
+    for (const id of pendingIds) {
+      const sale = allSales.find(row => String(row.id) === id);
+      const order = allOrders.find(row => String(row.id) === id);
+      const origin = String(order?.origin || '').toLowerCase();
+      const channel = String(sale?.channel || '').toLowerCase();
+      const isPdvPair = sale && order &&
+        !origin.includes('mesa') && !origin.includes('delivery') &&
+        !channel.includes('mesa') && !channel.includes('delivery') &&
+        ['new','received'].includes(String(order.status || 'new').toLowerCase());
+      if (isPdvPair) {
+        tasks.push(dbSavePdvOrderAtomic(
+          { ...sale, itemsAlreadyEnriched: true },
+          order,
+          { skipRefresh: true }
+        ));
+      } else {
+        if (sale && sale.cloudSyncPending === true) {
+          tasks.push(dbSaveSale({ ...sale, itemsAlreadyEnriched: true }));
+        }
+        if (order && order.cloudSyncPending === true) {
+          tasks.push(dbSaveKdsOrderMinimal(order));
+        }
+      }
+    }
     if (!tasks.length) return { attempted: 0, synced: 0, failed: 0 };
 
     const results = await Promise.all(tasks.map(task => Promise.resolve(task).catch(error => ({ error }))));

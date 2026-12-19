@@ -231,6 +231,16 @@ BEGIN
     IF v_pending_sale_id IS DISTINCT FROM v_sale_id THEN
       RAISE EXCEPTION 'A comanda foi alterada ou pertence a outro fechamento. Atualize a mesa antes de tentar novamente.';
     END IF;
+    IF jsonb_typeof(v_cart_data->'orderIds') IS DISTINCT FROM 'array'
+       OR COALESCE((
+         SELECT array_agg(order_id ORDER BY order_id)
+         FROM jsonb_array_elements_text(v_cart_data->'orderIds') AS x(order_id)
+       ),ARRAY[]::text[]) IS DISTINCT FROM COALESCE((
+         SELECT array_agg(order_id ORDER BY order_id)
+         FROM unnest(p_order_ids) AS x(order_id)
+       ),ARRAY[]::text[]) THEN
+      RAISE EXCEPTION 'Os pedidos KDS da comanda mudaram. Atualize a mesa antes de tentar novamente.';
+    END IF;
   END IF;
 
   v_payment := left(NULLIF(BTRIM(COALESCE(p_payment_method,'')),''),80);

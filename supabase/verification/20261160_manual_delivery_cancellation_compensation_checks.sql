@@ -65,6 +65,28 @@ BEGIN
   END IF;
 
   IF NOT EXISTS (
+    SELECT 1 FROM pg_class
+    WHERE oid='public.vortex_delivery_courier_ledger'::regclass
+      AND relrowsecurity
+  ) THEN
+    RAISE EXCEPTION 'FALHA: RLS não está habilitado no ledger dos entregadores.';
+  END IF;
+
+  IF has_table_privilege('authenticated','public.vortex_delivery_courier_ledger','SELECT')
+     OR has_table_privilege('authenticated','public.vortex_delivery_courier_ledger','INSERT')
+     OR has_table_privilege('authenticated','public.vortex_delivery_courier_ledger','UPDATE') THEN
+    RAISE EXCEPTION 'FALHA: o navegador não pode acessar diretamente o ledger dos entregadores.';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc
+    WHERE oid=to_regprocedure('public.rpc_register_delivery_courier_compensation(uuid,uuid,text,numeric,text)')
+      AND prosecdef
+  ) THEN
+    RAISE EXCEPTION 'FALHA: a RPC de compensação precisa ser SECURITY DEFINER.';
+  END IF;
+
+  IF NOT EXISTS (
     SELECT 1 FROM pg_trigger
     WHERE tgname='vortex_discount_redemptions_reversal_sync'
       AND tgrelid='public.vortex_sales_history'::regclass

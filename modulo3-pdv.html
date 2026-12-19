@@ -674,34 +674,32 @@
       activePdvSyncId = cleanOrderId;
       showNoticeModal('Venda registrada!', `Pedido #${displayOrderNumber} salvo neste dispositivo. Sincronizando com a nuvem...`, '⏳');
 
-      // As duas gravações são independentes e executadas em paralelo.
-      const syncSale = (async () => {
-        if (typeof dbSaveSale !== 'function') return { error: new Error('Rotina central de gravação de vendas não disponível.') };
-        return await dbSaveSale(newSaleRecord);
-      })();
-      const syncKds = savePdvKdsOrderToCloud(newKdsOrder);
+      // Venda e pedido da cozinha são confirmados em uma única transação.
+      const syncAtomic = typeof dbSavePdvOrderAtomic === 'function'
+        ? dbSavePdvOrderAtomic(newSaleRecord, newKdsOrder)
+        : Promise.resolve({ error: new Error('Rotina transacional do PDV não disponível.') });
 
-      Promise.all([syncSale, syncKds]).then(results => {
-        const errors = results.filter(result => !result || result.error).map(result => result && result.error).filter(Boolean);
+      Promise.resolve(syncAtomic).then(result => {
+        const error = result && result.error;
         const modal = document.getElementById('noticeModal');
         const isSameSaleNotice = activePdvSyncId === cleanOrderId && modal && modal.classList.contains('active');
-        if (errors.length === 0) {
-          console.info(`Venda #${displayOrderNumber} sincronizada com o Supabase.`);
+        if (!error) {
+          console.info(`Venda #${displayOrderNumber} e pedido KDS sincronizados atomicamente com o Supabase.`);
           if (isSameSaleNotice) {
             document.getElementById('noticeIcon').innerText = '🚀';
             document.getElementById('noticeTitle').innerText = 'Venda realizada!';
             document.getElementById('noticeDesc').textContent = `Pedido #${displayOrderNumber} (${selectedConsumptionType}) sincronizado com a nuvem e enviado para a Cozinha.`;
           }
         } else {
-          console.error(`Falha ao sincronizar a venda #${displayOrderNumber}:`, errors);
+          console.error(`Falha na transação PDV/KDS da venda #${displayOrderNumber}:`, error);
           if (isSameSaleNotice) {
             document.getElementById('noticeIcon').innerText = '⚠️';
             document.getElementById('noticeTitle').innerText = 'Sincronização pendente';
-            document.getElementById('noticeDesc').textContent = `O pedido #${displayOrderNumber} está salvo neste dispositivo, mas a sincronização com a nuvem falhou. Verifique a conexão e o esquema do Supabase. Detalhe: ${errors.map(error => error.message || String(error)).join('; ')}`;
+            document.getElementById('noticeDesc').textContent = `O pedido #${displayOrderNumber} continua salvo neste dispositivo. A venda e o KDS não foram gravados parcialmente; o sistema tentará sincronizar novamente quando a conexão voltar. Detalhe: ${error.message || String(error)}`;
           }
         }
       }).catch(error => {
-        console.error(`Erro inesperado ao sincronizar a venda #${displayOrderNumber}:`, error);
+        console.error(`Erro inesperado na transação PDV/KDS da venda #${displayOrderNumber}:`, error);
       });
     }
 

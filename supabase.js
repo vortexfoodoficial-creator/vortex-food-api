@@ -796,7 +796,9 @@ async function dbRetryPendingOrderSync() {
 
 if (typeof window !== 'undefined' && window.addEventListener) {
   window.addEventListener('online', () => {
-    dbRetryPendingOrderSync().catch(error => console.warn('Falha ao retomar sincronização pendente:', error));
+    dbRetryPendingOrderSync()
+      .then(() => dbRetryPendingStockConsumption())
+      .catch(error => console.warn('Falha ao retomar sincronização pendente:', error));
   });
 }
 
@@ -1244,7 +1246,7 @@ async function dbFetchKdsOrders() {
 /**
  * REGRA CENTRAL DE CONSUMO DE ESTOQUE AO ENTRAR EM PREPARO (IDEMPOTENTE)
  */
-async function processStockConsumptionForOrder(order) {
+async function processStockConsumptionForOrder(order, options = {}) {
   if (!order || !order.id) return { success: true, skipped: true, reason: 'no_order' };
   const supabase = getSupabase();
   const storeId = await vortexGetCurrentStoreId();
@@ -1258,16 +1260,67 @@ async function processStockConsumptionForOrder(order) {
     });
     if (error) throw error;
     if (!data || data.success !== true) throw new Error((data && data.message) || 'O banco não confirmou o consumo do estoque.');
-    const [cloudStock, cloudMovements] = await Promise.all([
-      typeof dbFetchStock === 'function' ? dbFetchStock() : Promise.resolve(null),
-      typeof dbFetchStockMovements === 'function' ? dbFetchStockMovements() : Promise.resolve(null)
-    ]);
-    if (Array.isArray(cloudStock)) localStorage.setItem('vortex_stock_items', JSON.stringify(cloudStock));
-    if (Array.isArray(cloudMovements)) localStorage.setItem('vortex_stock_movements', JSON.stringify(cloudMovements));
+    if (options.refresh !== false) {
+      const [cloudStock, cloudMovements] = await Promise.all([
+        typeof dbFetchStock === 'function' ? dbFetchStock() : Promise.resolve(null),
+        typeof dbFetchStockMovements === 'function' ? dbFetchStockMovements() : Promise.resolve(null)
+      ]);
+      if (Array.isArray(cloudStock)) localStorage.setItem('vortex_stock_items', JSON.stringify(cloudStock));
+      if (Array.isArray(cloudMovements)) localStorage.setItem('vortex_stock_movements', JSON.stringify(cloudMovements));
+    }
     return { success: true, skipped: !!data.skipped, movements: Number(data.movements) || 0, data };
   } catch (e) {
     console.error('Erro ao processar consumo automático de estoque:', e);
     return { success: false, skipped: false, error: e };
+  }
+}
+
+let vortexStockRetryPromise = null;
+
+// Recupera baixa de estoque que falhou depois de o KDS já ter entrado em preparo.
+// A RPC do banco é idempotente por pedido/item/insumo; repetir não duplica baixa.
+async function dbRetryPendingStockConsumption() {
+  if (vortexStockRetryPromise) return await vortexStockRetryPromise;
+  vortexStockRetryPromise = (async () => {
+    const supabase = getSupabase();
+    const storeId = await vortexGetCurrentStoreId();
+    if (!supabase || !storeId) return { attempted: 0, succeeded: 0, failed: 0, skipped: true };
+
+    if (typeof dbFetchKdsOrders === 'function') await dbFetchKdsOrders();
+    let orders = [];
+    try { orders = JSON.parse(localStorage.getItem('vortex_kds_orders') || '[]'); } catch (error) {}
+    const preparing = (Array.isArray(orders) ? orders : []).filter(order =>
+      order && order.id && String(order.status || '').toLowerCase() === 'preparing'
+    );
+    if (!preparing.length) return { attempted: 0, succeeded: 0, failed: 0 };
+
+    const results = await Promise.all(preparing.map(order =>
+      processStockConsumptionForOrder(order, { refresh: false })
+    ));
+    const failed = results.filter(result => !result || result.success !== true).length;
+    const succeeded = results.length - failed;
+    const hasMovements = results.some(result => result && result.success === true && Number(result.movements) > 0);
+
+    if (hasMovements) {
+      const [cloudStock, cloudMovements] = await Promise.all([
+        typeof dbFetchStock === 'function' ? dbFetchStock() : Promise.resolve(null),
+        typeof dbFetchStockMovements === 'function' ? dbFetchStockMovements() : Promise.resolve(null)
+      ]);
+      if (Array.isArray(cloudStock)) localStorage.setItem('vortex_stock_items', JSON.stringify(cloudStock));
+      if (Array.isArray(cloudMovements)) localStorage.setItem('vortex_stock_movements', JSON.stringify(cloudMovements));
+    }
+
+    if (failed) console.warn('Existem pedidos em preparo cuja baixa de estoque ainda não foi confirmada.', { attempted: results.length, succeeded, failed });
+    return { attempted: results.length, succeeded, failed };
+  })();
+
+  try {
+    return await vortexStockRetryPromise;
+  } catch (error) {
+    console.warn('Falha ao recuperar baixas de estoque pendentes:', error);
+    return { attempted: 0, succeeded: 0, failed: 1, error };
+  } finally {
+    vortexStockRetryPromise = null;
   }
 }
 

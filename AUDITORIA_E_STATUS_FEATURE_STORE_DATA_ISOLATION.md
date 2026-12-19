@@ -46,6 +46,10 @@
    - Corrigida uma dependência ausente: cria `vortex_sales_history.public_request_id` e índice único por loja, permitindo que o checkout público sincronize a chave de idempotência entre KDS e histórico de vendas.
 7. `20261158_fix_delivery_item_cancellation_financials.sql`
    - Quando todos os itens são concedidos (`waive`), o histórico de vendas também passa a receber `status='cancelled'`; itens mantidos como cobrados (`charge`) continuam preservados na venda.
+8. `supabase/verification/20261160_manual_delivery_cancellation_compensation_checks.sql`
+   - Adiciona verificações pós-implantação de colunas, índice de idempotência, permissões, RLS, SECURITY DEFINER e trigger de reversão de cupons/promoções.
+9. `supabase/preflight_delivery_promotions.sql`
+   - Atualiza o escopo da pré-verificação para cobrir também a migração 60.
 
 ## Verificações feitas nesta rodada
 

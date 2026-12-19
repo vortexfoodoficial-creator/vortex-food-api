@@ -90,17 +90,29 @@
    - Substitui RPCs de comanda que presumiam uma única loja por assinaturas com `store_id` explícito.
 26. `supabase/verification/20261168_store_scoped_table_cart_checks.sql`
    - Confirma isolamento por loja e revogação das assinaturas antigas.
+27. `supabase.js`
+   - Isola caches locais de vendas, KDS, comandas, estoque, movimentações, fichas técnicas, catálogo, cupons, contas bancárias e configurações por estabelecimento.
+   - Valida o estabelecimento em relação ao usuário autenticado; registros pendentes sem `store_id` são arquivados e não enviados para outro tenant.
+   - Adiciona sincronização de contas bancárias por documento da loja.
+28. `modulo3-pdv.html`, `modulo5-mesas.html`, `modulo7-8-kds-pedidos.html`, `modulo12-estoque.html`, `modulo15-financeiro.html`, `modulo10-relatorios.html`, `modulo21-delivery.html` e `modulo-cupons.html`
+   - Resolvem o estabelecimento antes de renderizar dados locais, usam caches do tenant ativo e preservam a sincronização entre PDV, Mesas, KDS, Estoque, Delivery, Financeiro, Relatórios e Cupons.
+   - Mesas recupera gravações pendentes; PDV/KDS/Delivery deixam de misturar pedidos locais de outra loja.
+29. `modulo15-financeiro.html`
+   - Contas bancárias passam a carregar/salvar na nuvem por loja; alterações só são confirmadas na interface após retorno bem-sucedido da sincronização.
+
 
 ## Verificações feitas nesta rodada
 
 - Branch confirmada: `feature/store-data-isolation`.
-- HEAD da branch feature: consultar o commit mais recente no GitHub; este documento é atualizado junto com as alterações.
+- HEAD da branch feature: atualizado no GitHub após as alterações de sincronização; confirmar o SHA no fechamento desta auditoria.
 - `main` permaneceu em `4e2226d75275813753b1d63063ff076f9c811b08`.
 - Comparação GitHub antes desta atualização documental: branch feature divergente, 1436 commits à frente e 3 atrás de main. Não sincronizar sem autorização.
-- Sintaxe JavaScript: `supabase.js`, `cliente-delivery.html`, `modulo3-pdv.html`, `modulo5-mesas.html`, `modulo7-8-kds-pedidos.html`, `modulo21-delivery.html`, `modulo22-motoboy.html`, `modulo15-financeiro.html` e `modulo10-relatorios.html` passaram no parse estático.
-- As migrações 56, 58, 60, 61 e 62 e os scripts de verificação passaram na verificação lexical de aspas, delimitadores dollar-quote e parênteses.
+- Sintaxe JavaScript: `supabase.js`, `cliente-delivery.html`, `cliente-entrega.html`, `cliente-mesa.html`, `modulo3-pdv.html`, `modulo5-mesas.html`, `modulo7-8-kds-pedidos.html`, `modulo12-estoque.html`, `modulo-cupons.html`, `modulo21-delivery.html`, `modulo22-motoboy.html`, `modulo15-financeiro.html` e `modulo10-relatorios.html` passaram no parse estático (revalidar após a última alteração).
+- As 17 migrações pendentes (45, 47, 49, 50, 53, 56, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67 e 68) passaram na verificação lexical de aspas, delimitadores dollar-quote e parênteses; os 9 scripts de verificação (60–68) também passaram.
 - Não há execução PostgreSQL disponível nesta auditoria; a migração ainda precisa de validação em ambiente Supabase de teste.
 - Nenhuma migração foi aplicada; nenhuma Edge Function ou frontend foi implantado.
+- Os caches locais pendentes de tenant desconhecido/divergente são arquivados, não reenviados automaticamente para outra loja. Isso evita mistura de dados; eventual recuperação deve ser feita no tenant de origem.
+- O código atual pressupõe uma loja ativa por usuário/login (`maybeSingle()` na resolução de membership). Multi-loja por uma única conta exige seletor de loja e nova validação antes de ser habilitado.
 
 ## Migrações preparadas anteriormente — ordem de implantação pendente
 
@@ -148,10 +160,13 @@ A sequência final deve ser revalidada como um pacote antes de qualquer implanta
 - [ ] Conferir estoque, eventos de item, descontos e redemptions após cancelamento parcial/integral.
 - [ ] Validar o fluxo completo de checkout público: orçamento de entrega, hash/expiração/uso único, RPC, KDS, sales_history e ledger de desconto.
 - [ ] Validar o fluxo manual de delivery e a integração do quote com a RPC.
-- [ ] Auditar PDV, mesas/comandas, KDS e vendas para evitar gravação duplicada e divergência local/cloud.
-- [ ] Auditar Financeiro, DRE, fechamento de caixa, contas e relatórios para confirmar origem e exclusão/inclusão correta de cancelamentos e compensações.
-- [ ] Revisar isolamento multi-loja, RLS, SECURITY DEFINER, grants e permissões em todas as RPCs novas/alteradas; a RPC de cancelamento integral já recebeu `store_id` explícito e validação server-side.
+- [x] Regra de compensação pós-saída confirmada como manual: sem GPS; gestor informa R$ 0, parcial, integral ou outro valor, com lançamento separado e idempotente.
+- [x] Preparada gravação transacional PDV+KDS e fechamento transacional de Mesa com venda, KDS, pagamento, estoque e liberação da comanda; adicionada recuperação de pendências e escopo local por loja. Falta teste integrado real.
+- [x] Preparado escopo de cache local por loja para vendas, KDS, comandas, estoque, catálogo, receitas, cupons, configurações e contas bancárias; falta validar com troca real de usuário/loja e modo offline.
+- [ ] Validar Financeiro/DRE/caixa/relatórios em teste real; contas bancárias agora sincronizam por documento da loja e lançamentos financeiros usam cache identificado por tenant.
+- [ ] Revisar isolamento, RLS, SECURITY DEFINER, grants e permissões em todas as RPCs novas/alteradas. A tabela de comandas agora usa `store_id` explícito e as caches locais são filtradas; falta revisar a definição real de `rpc_get_kds_orders`, `rpc_cancel_kds_item` e `rpc_update_kds_order_status` no preflight. O modelo atual continua sendo uma loja ativa por login.
 - [ ] Rodar testes de integração para idempotência, concorrência, rollback e sincronização entre módulos.
+- [ ] Avaliar controle de concorrência otimista para alterações simultâneas da mesma comanda em dois dispositivos; o fechamento valida snapshot e pedidos KDS, mas o salvamento geral do carrinho ainda usa upsert.
 - [ ] Fazer checklist de implantação, com backups e verificações antes/depois, somente quando autorizado.
 
 ## Limitações de validação conhecidas
@@ -159,5 +174,5 @@ A sequência final deve ser revalidada como um pacote antes de qualquer implanta
 - O repositório não tem suíte de testes automatizados identificada nas auditorias anteriores.
 - Não foi possível executar PostgreSQL, testes reais de RPC, Supabase Edge Functions ou navegador integrado nesta rodada.
 - Parse estático de JavaScript não comprova comportamento de runtime.
-- A verificação lexical foi repetida nas dez migrações pendentes (45, 47, 49, 50, 53, 56, 58, 59, 60 e 61): todas têm um BEGIN/COMMIT, aspas/delimitadores balanceados e parênteses fechados.
-- As migrações 60/61 e as alterações de frontend ainda não estão implantadas.
+- A verificação lexical foi repetida nas 17 migrações pendentes (45, 47, 49, 50, 53, 56, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67 e 68): todas têm um BEGIN/COMMIT, aspas/delimitadores balanceados e parênteses fechados; os 9 scripts de verificação também passaram.
+- As migrações 45–68 listadas acima e as alterações de frontend ainda não estão implantadas.

@@ -1,5 +1,5 @@
--- VORTEX FUSION: mantém payment, paymethod e pay_method sincronizados no KDS.
--- Também aceita os nomes camelCase enviados por clientes mais antigos.
+-- VORTEX FUSION: sincroniza aliases financeiros do KDS e grava PDV+KDS atomicamente.
+-- Se qualquer lado falhar, PostgreSQL desfaz os dois registros.
 BEGIN;
 
 CREATE OR REPLACE FUNCTION public.rpc_create_kds_order(p_store_id uuid,p_order jsonb)
@@ -190,5 +190,84 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.rpc_create_kds_order(uuid,jsonb) FROM PUBLIC,anon;
 GRANT EXECUTE ON FUNCTION public.rpc_create_kds_order(uuid,jsonb) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.rpc_create_pdv_order_atomic(
+  p_store_id uuid,
+  p_sale jsonb,
+  p_order jsonb
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog,public,auth
+AS $function$
+DECLARE
+  v_sale_id text;
+  v_order_id text;
+  v_sale_items text[];
+  v_order_items text[];
+  v_sale_result jsonb;
+  v_order_result jsonb;
+  v_sale_total numeric;
+  v_order_total numeric;
+BEGIN
+  IF auth.uid() IS NULL OR NOT public.vortex_user_has_store_access(p_store_id) THEN
+    RAISE EXCEPTION 'Acesso ao estabelecimento não autorizado.';
+  END IF;
+  IF jsonb_typeof(p_sale) IS DISTINCT FROM 'object'
+     OR jsonb_typeof(p_order) IS DISTINCT FROM 'object' THEN
+    RAISE EXCEPTION 'Dados da venda e do pedido são obrigatórios.';
+  END IF;
+
+  v_sale_id := NULLIF(BTRIM(p_sale->>'id'),'');
+  v_order_id := NULLIF(BTRIM(p_order->>'id'),'');
+  IF v_sale_id IS NULL OR v_order_id IS NULL OR v_sale_id<>v_order_id THEN
+    RAISE EXCEPTION 'Venda e pedido precisam utilizar o mesmo identificador.';
+  END IF;
+
+  IF jsonb_typeof(p_sale->'items') IS DISTINCT FROM 'array'
+     OR jsonb_typeof(p_order->'items') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'Os itens da venda e do KDS precisam ser listas válidas.';
+  END IF;
+
+  SELECT array_agg(COALESCE(item->>'itemId',item->>'item_id') ORDER BY ordinality)
+    INTO v_sale_items
+  FROM jsonb_array_elements(p_sale->'items') WITH ORDINALITY AS x(item,ordinality);
+
+  SELECT array_agg(COALESCE(item->>'itemId',item->>'item_id') ORDER BY ordinality)
+    INTO v_order_items
+  FROM jsonb_array_elements(p_order->'items') WITH ORDINALITY AS x(item,ordinality);
+
+  IF v_sale_items IS NULL OR v_order_items IS NULL
+     OR array_position(v_sale_items,NULL) IS NOT NULL
+     OR array_position(v_order_items,NULL) IS NOT NULL
+     OR v_sale_items IS DISTINCT FROM v_order_items THEN
+    RAISE EXCEPTION 'Os itens da venda e do KDS precisam compartilhar os mesmos itemId, na mesma ordem.';
+  END IF;
+
+  v_sale_total := COALESCE(NULLIF(p_sale->>'total','')::numeric,0);
+  v_order_total := COALESCE(NULLIF(p_order->>'total','')::numeric,0);
+  IF round(v_sale_total,2)<>round(v_order_total,2) THEN
+    RAISE EXCEPTION 'O total da venda não corresponde ao total do pedido enviado ao KDS.';
+  END IF;
+
+  -- As duas RPCs validam as permissões de venda e KDS. Como são chamadas
+  -- dentro desta função, qualquer falha desfaz os dois registros.
+  v_sale_result := public.rpc_create_sale(p_store_id,p_sale);
+  v_order_result := public.rpc_create_kds_order(p_store_id,p_order);
+
+  RETURN jsonb_build_object(
+    'success',true,
+    'order_id',v_sale_id,
+    'sale',v_sale_result,
+    'kds',v_order_result,
+    'idempotent',COALESCE((v_sale_result->>'idempotent')::boolean,false)
+      AND COALESCE((v_order_result->>'idempotent')::boolean,false)
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION public.rpc_create_pdv_order_atomic(uuid,jsonb,jsonb) FROM PUBLIC,anon;
+GRANT EXECUTE ON FUNCTION public.rpc_create_pdv_order_atomic(uuid,jsonb,jsonb) TO authenticated;
 
 COMMIT;

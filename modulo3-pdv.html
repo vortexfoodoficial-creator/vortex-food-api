@@ -700,6 +700,12 @@
         }
       }).catch(error => {
         console.error(`Erro inesperado na transação PDV/KDS da venda #${displayOrderNumber}:`, error);
+        const modal = document.getElementById('noticeModal');
+        if (activePdvSyncId === cleanOrderId && modal && modal.classList.contains('active')) {
+          document.getElementById('noticeIcon').innerText = '⚠️';
+          document.getElementById('noticeTitle').innerText = 'Sincronização pendente';
+          document.getElementById('noticeDesc').textContent = `O pedido #${displayOrderNumber} permanece salvo neste dispositivo. A sincronização será tentada novamente quando possível. Detalhe: ${error.message || String(error)}`;
+        }
       });
     }
 

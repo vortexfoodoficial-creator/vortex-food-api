@@ -724,8 +724,12 @@
       loadStoreSettings();
       renderCatalog();
       handlePaymentChange(document.getElementById('pdvPaymentSelect').value);
-      // Pré-carrega os pedidos em segundo plano para não consultar a nuvem a cada venda.
-      prefetchKdsOrders();
+      // Reconcile gravações interrompidas antes de pré-carregar os pedidos.
+      if (typeof dbRetryPendingOrderSync === 'function') {
+        dbRetryPendingOrderSync().finally(() => prefetchKdsOrders());
+      } else {
+        prefetchKdsOrders();
+      }
     };
   </script>
 </body>

@@ -1,5 +1,6 @@
 -- VORTEX FUSION: aplica permissões no servidor ao cancelamento integral de pedidos.
--- Também evita o retorno antecipado que podia deixar KDS e histórico em estados diferentes.
+-- Sincroniza venda/KDS e resolve automaticamente paradas ainda não despachadas.
+-- Paradas em rota permanecem para decisão manual de compensação pelo estabelecimento.
 BEGIN;
 
 CREATE OR REPLACE FUNCTION public.rpc_cancel_order(
@@ -19,6 +20,10 @@ DECLARE
   v_order_origin text;
   v_has_sale boolean := false;
   v_has_order boolean := false;
+  v_has_route boolean := false;
+  v_has_stop boolean := false;
+  v_route public.vortex_delivery_routes%ROWTYPE;
+  v_stop public.vortex_delivery_route_stops%ROWTYPE;
   v_permission boolean := false;
   v_reason text := left(trim(COALESCE(p_reason,'Cancelado via Sistema')),500);
   v_updated boolean := false;
@@ -39,8 +44,28 @@ BEGIN
     RAISE EXCEPTION 'Não foi possível identificar uma única loja ativa para esta conta.';
   END IF;
 
-  -- Bloqueia primeiro o KDS e depois a venda, na mesma ordem da RPC de
-  -- cancelamento de item, para reduzir concorrência e manter os dois registros.
+  -- Ordem de bloqueio: rota -> parada -> KDS -> venda. Mantém consistência
+  -- com as RPCs que iniciam/alteram rotas e reduz risco de deadlock.
+  SELECT r.* INTO v_route
+  FROM public.vortex_delivery_routes r
+  JOIN public.vortex_delivery_route_stops s
+    ON s.store_id=r.store_id AND s.route_id=r.id
+  WHERE s.store_id=v_store_id AND s.order_id=p_order_id
+    AND s.status IN ('assigned','in_progress','occurrence')
+    AND r.status IN ('assigned','in_route')
+  ORDER BY r.created_at DESC
+  LIMIT 1
+  FOR UPDATE OF r;
+  v_has_route := FOUND;
+
+  IF v_has_route THEN
+    SELECT * INTO v_stop
+    FROM public.vortex_delivery_route_stops
+    WHERE store_id=v_store_id AND route_id=v_route.id AND order_id=p_order_id
+    FOR UPDATE;
+    v_has_stop := FOUND;
+  END IF;
+
   SELECT origin,status
     INTO v_order_origin,v_order_status
   FROM public.vortex_kds_orders
@@ -56,7 +81,7 @@ BEGIN
   v_has_sale := FOUND;
 
   IF NOT v_has_order AND NOT v_has_sale THEN
-    RETURN json_build_object('success',false,'message','Pedido não encontrado nesta loja.');
+    RAISE EXCEPTION 'Pedido não encontrado nesta loja.';
   END IF;
 
   v_order_origin := COALESCE(v_order_origin,'');
@@ -103,9 +128,56 @@ BEGIN
     SET status='cancelled',
         cancellation_reason=v_reason,
         cancelled_at=timezone('utc',now()),
+        courier_member_id=NULL,
+        courier='',
         updated_at=timezone('utc',now())
     WHERE store_id=v_store_id AND id=p_order_id;
     v_updated := v_updated OR FOUND;
+  ELSIF v_has_order THEN
+    UPDATE public.vortex_kds_orders
+    SET courier_member_id=NULL,courier='',updated_at=timezone('utc',now())
+    WHERE store_id=v_store_id AND id=p_order_id
+      AND (courier_member_id IS NOT NULL OR COALESCE(courier,'')<>'');
+  END IF;
+
+  -- Antes da saída, a parada é cancelada sem compensação e não bloqueia a rota.
+  -- Depois da saída, a parada permanece ativa até o proprietário registrar
+  -- R$ 0,00, valor parcial ou valor integral na RPC de compensação manual.
+  IF v_has_route AND v_has_stop
+     AND v_route.status='assigned' AND v_stop.status='assigned' THEN
+    UPDATE public.vortex_delivery_route_stops
+    SET status='cancelled',
+        occurrence_type='order_cancelled_before_dispatch',
+        occurrence_notes=v_reason,
+        updated_at=now()
+    WHERE store_id=v_store_id AND id=v_stop.id;
+    v_updated := true;
+
+    INSERT INTO public.vortex_delivery_route_events(
+      store_id,route_id,stop_id,order_id,actor_user_id,event_type,details
+    ) VALUES (
+      v_store_id,v_route.id,v_stop.id,p_order_id,auth.uid(),
+      'order_cancelled_before_dispatch',
+      jsonb_build_object('reason',v_reason,'compensation_amount',0,'previous_stop_status',v_stop.status)
+    );
+
+    IF NOT EXISTS (
+      SELECT 1 FROM public.vortex_delivery_route_stops
+      WHERE store_id=v_store_id AND route_id=v_route.id
+        AND status IN ('assigned','in_progress','occurrence')
+    ) THEN
+      UPDATE public.vortex_delivery_routes
+      SET status='cancelled',cancelled_at=COALESCE(cancelled_at,now()),
+          route_version=route_version+1,updated_at=now()
+      WHERE store_id=v_store_id AND id=v_route.id;
+      UPDATE public.vortex_delivery_courier_presence
+      SET status='available',updated_at=now()
+      WHERE store_id=v_store_id AND courier_user_id=v_route.courier_user_id;
+    ELSE
+      UPDATE public.vortex_delivery_routes
+      SET route_version=route_version+1,updated_at=now()
+      WHERE store_id=v_store_id AND id=v_route.id;
+    END IF;
   END IF;
 
   RETURN json_build_object(

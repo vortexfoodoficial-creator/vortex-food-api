@@ -16,6 +16,7 @@ DECLARE
   v_store_id uuid;
   v_membership_count integer;
   v_current_status text;
+  v_financial_status text;
   v_order_status text;
   v_order_origin text;
   v_has_sale boolean := false;
@@ -73,8 +74,8 @@ BEGIN
   FOR UPDATE;
   v_has_order := FOUND;
 
-  SELECT status
-    INTO v_current_status
+  SELECT status,financial_status
+    INTO v_current_status,v_financial_status
   FROM public.vortex_sales_history
   WHERE store_id=v_store_id AND id=p_order_id
   FOR UPDATE;
@@ -112,7 +113,7 @@ BEGIN
     RAISE EXCEPTION 'Seu perfil não possui permissão para cancelar este pedido.';
   END IF;
 
-  IF v_has_sale AND v_current_status IS DISTINCT FROM 'cancelled' THEN
+  IF v_has_sale AND (v_current_status IS DISTINCT FROM 'cancelled' OR v_financial_status IS DISTINCT FROM 'reversed') THEN
     UPDATE public.vortex_sales_history
     SET status='cancelled',
         financial_status='reversed',
@@ -138,6 +139,7 @@ BEGIN
     SET courier_member_id=NULL,courier='',updated_at=timezone('utc',now())
     WHERE store_id=v_store_id AND id=p_order_id
       AND (courier_member_id IS NOT NULL OR COALESCE(courier,'')<>'');
+    v_updated := v_updated OR FOUND;
   END IF;
 
   -- Antes da saída, a parada é cancelada sem compensação e não bloqueia a rota.

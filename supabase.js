@@ -540,15 +540,15 @@ async function dbSavePdvOrderAtomic(saleData, orderData, options = {}) {
     return { data, error, items: saleItems };
   }
 
+  // A RPC confirmou o commit dos dois registros; limpa a pendência local
+  // antes de atualizar os caches com a versão remota mais recente.
+  markPending('vortex_sales_history', saleRecord, false);
+  markPending('vortex_kds_orders', kdsRecord, false);
   if (!options.skipRefresh) {
     await Promise.all([
       dbFetchSales(),
       dbFetchKdsOrders()
     ]);
-  } else {
-    markPending('vortex_sales_history', saleRecord, false);
-    markPending('vortex_kds_orders', kdsRecord, false);
-    // O próximo fetch remoto removerá a marca pendente se ambos os registros existirem.
   }
 
   return { data, error: null, items: saleItems };

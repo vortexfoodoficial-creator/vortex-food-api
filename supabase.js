@@ -1290,7 +1290,7 @@ async function dbRetryPendingStockConsumption() {
     let orders = [];
     try { orders = JSON.parse(localStorage.getItem('vortex_kds_orders') || '[]'); } catch (error) {}
     const preparing = (Array.isArray(orders) ? orders : []).filter(order =>
-      order && order.id && String(order.status || '').toLowerCase() === 'preparing'
+      order && order.id && order.cloudSyncPending !== true && String(order.status || '').toLowerCase() === 'preparing'
     );
     if (!preparing.length) return { attempted: 0, succeeded: 0, failed: 0 };
 

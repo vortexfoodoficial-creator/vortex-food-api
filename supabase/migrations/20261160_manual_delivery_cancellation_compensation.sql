@@ -4,7 +4,7 @@ BEGIN;
 
 ALTER TABLE public.vortex_delivery_courier_ledger
   ADD COLUMN IF NOT EXISTS entry_type text NOT NULL DEFAULT 'delivery',
-  ADD COLUMN IF NOT EXISTS entry_at timestamptz,
+  ADD COLUMN IF NOT EXISTS entry_at timestamptz DEFAULT now(),
   ADD COLUMN IF NOT EXISTS decision_notes text;
 
 ALTER TABLE public.vortex_delivery_courier_ledger

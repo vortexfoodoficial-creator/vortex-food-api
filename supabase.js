@@ -433,6 +433,127 @@ async function dbSaveSale(saleData) {
   return { data, error, items: record.items };
 }
 
+// Grava venda e KDS do PDV em uma única transação no PostgreSQL.
+async function dbSavePdvOrderAtomic(saleData, orderData, options = {}) {
+  const supabase = getSupabase();
+  if (!supabase) return { data: null, error: new Error('Supabase não inicializado.') };
+
+  const resolved = await vortexResolveStoreIdForWrite();
+  if (resolved.error || !resolved.storeId) {
+    return { data: null, error: resolved.error || new Error('Estabelecimento ativo não identificado.') };
+  }
+
+  const orderId = String(saleData.id || '');
+  if (!orderId || orderId !== String(orderData.id || '')) {
+    return { data: null, error: new Error('Venda e pedido precisam ter o mesmo identificador.') };
+  }
+
+  const sourceItems = saleData.itemsAlreadyEnriched === true
+    ? (Array.isArray(saleData.items) ? saleData.items : [])
+    : await dbEnrichSaleItemsWithCosts(saleData.items);
+  const saleItems = sourceItems.map((item,index) => ({
+    ...item,
+    itemId: item.itemId || item.item_id || (orderId + '_item_' + (index + 1))
+  }));
+  const kdsSourceItems = Array.isArray(orderData.items) ? orderData.items : [];
+  const kdsItems = kdsSourceItems.map((item,index) => ({
+    ...item,
+    itemId: saleItems[index]?.itemId || item.itemId || item.item_id || (orderId + '_item_' + (index + 1))
+  }));
+
+  const paymentMethod = saleData.payMethod || saleData.pay_method || saleData.paymentMethod ||
+    orderData.payment || orderData.payMethod || 'PIX';
+  const saleRecord = {
+    store_id: resolved.storeId,
+    id: orderId,
+    display_id: saleData.displayId ?? saleData.display_id ?? orderData.displayId ?? null,
+    client: saleData.client || 'Cliente Balcão',
+    channel: saleData.channel || 'pdv',
+    total: Number(saleData.total) || 0,
+    subtotal: Number(saleData.subtotal) || 0,
+    discount: Number(saleData.discount) || 0,
+    delivery_fee: Number(saleData.deliveryFee ?? saleData.delivery_fee ?? 0) || 0,
+    delivery_discount: Number(saleData.deliveryDiscount ?? saleData.delivery_discount ?? 0) || 0,
+    courier_due: saleData.courierDue ?? saleData.courier_due ?? null,
+    coupon_code: saleData.couponCode ?? saleData.coupon_code ?? null,
+    coupon_type: saleData.couponType ?? saleData.coupon_type ?? null,
+    promotion_id: saleData.promotionId ?? saleData.promotion_id ?? null,
+    promotion_name: saleData.promotionName ?? saleData.promotion_name ?? null,
+    pay_method: paymentMethod,
+    paymethod: paymentMethod,
+    status: saleData.status || 'completed',
+    financial_status: saleData.financialStatus || saleData.financial_status || 'paid',
+    date: saleData.date || new Date().toISOString().split('T')[0],
+    time: saleData.time || new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+    items: saleItems,
+    updated_at: new Date().toISOString()
+  };
+  const kdsRecord = {
+    store_id: resolved.storeId,
+    id: orderId,
+    displayId: orderData.displayId || orderData.displayid || saleRecord.display_id,
+    origin: orderData.origin || saleRecord.channel || 'Balcão',
+    client: orderData.client || saleRecord.client,
+    address: orderData.address || '',
+    payment: orderData.payment || paymentMethod,
+    paymethod: paymentMethod,
+    pay_method: paymentMethod,
+    cashgiven: Number(orderData.cashGiven ?? orderData.cashgiven ?? 0) || 0,
+    change: Number(orderData.change ?? orderData.changeValue ?? 0) || 0,
+    time: orderData.time || saleRecord.time,
+    date: orderData.date || saleRecord.date,
+    items: kdsItems,
+    total: Number(orderData.total ?? saleRecord.total) || 0,
+    subtotal: Number(orderData.subtotal ?? saleRecord.subtotal) || 0,
+    discount: Number(orderData.discount ?? saleRecord.discount) || 0,
+    delivery_fee: Number(orderData.deliveryFee ?? orderData.delivery_fee ?? saleRecord.delivery_fee) || 0,
+    delivery_discount: Number(orderData.deliveryDiscount ?? orderData.delivery_discount ?? saleRecord.delivery_discount) || 0,
+    courier_due: orderData.courierDue ?? orderData.courier_due ?? saleRecord.courier_due,
+    coupon_code: orderData.couponCode ?? orderData.coupon_code ?? saleRecord.coupon_code,
+    coupon_type: orderData.couponType ?? orderData.coupon_type ?? saleRecord.coupon_type,
+    observation: orderData.observation || '',
+    status: orderData.status || 'new',
+    code: orderData.code || String(orderData.displayId || orderId),
+    updated_at: new Date().toISOString()
+  };
+
+  const markPending = (key, record) => {
+    try {
+      const rows = JSON.parse(localStorage.getItem(key) || '[]');
+      const index = rows.findIndex(row => String(row.id) === orderId);
+      if (index >= 0) rows[index] = { ...rows[index], cloudSyncPending: true };
+      else rows.unshift({ ...record, cloudSyncPending: true });
+      localStorage.setItem(key, JSON.stringify(rows));
+    } catch (error) {}
+  };
+
+  const { data, error } = await supabase.rpc('rpc_create_pdv_order_atomic', {
+    p_store_id: resolved.storeId,
+    p_sale: saleRecord,
+    p_order: kdsRecord
+  });
+
+  if (error) {
+    markPending('vortex_sales_history', saleRecord);
+    markPending('vortex_kds_orders', kdsRecord);
+    console.error('Falha na gravação transacional do PDV/KDS:', error);
+    return { data, error, items: saleItems };
+  }
+
+  if (!options.skipRefresh) {
+    await Promise.all([
+      dbFetchSales(),
+      dbFetchKdsOrders()
+    ]);
+  } else {
+    markPending('vortex_sales_history', { ...saleRecord, cloudSyncPending: false });
+    markPending('vortex_kds_orders', { ...kdsRecord, cloudSyncPending: false });
+    // O próximo fetch remoto removerá a marca pendente se ambos os registros existirem.
+  }
+
+  return { data, error: null, items: saleItems };
+}
+
 function vortexMarkFetchArraySource(items, cloudConfirmed) {
   const safeItems = Array.isArray(items) ? items : [];
   try { Object.defineProperty(safeItems, 'cloudConfirmed', { value: !!cloudConfirmed, configurable: true }); } catch (error) {}

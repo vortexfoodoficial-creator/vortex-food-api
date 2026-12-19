@@ -55,7 +55,7 @@
 9. `supabase/verification/20261160_manual_delivery_cancellation_compensation_checks.sql`
    - Adiciona verificações pós-implantação de colunas, índice de idempotência, permissões, RLS, SECURITY DEFINER e trigger de reversão de cupons/promoções.
 10. `supabase/preflight_delivery_promotions.sql`
-   - Atualiza o escopo da pré-verificação para cobrir também a migração 65; inclui definição de `rpc_get_kds_orders`, RPCs de estoque e privilégios da RPC legada.
+   - Atualiza o escopo da pré-verificação para cobrir também a migração 68; inclui definição de `rpc_get_kds_orders`, RPCs de estoque, fechamento de Mesa e privilégios das assinaturas antigas.
 11. `supabase/migrations/20261161_secure_order_cancellation_rpc.sql`
    - Substitui a autorização baseada em associação a uma única loja por `p_store_id` explícito e valida `vortex_user_has_store_access` e permissões específicas no servidor.
    - Sincroniza KDS e histórico mesmo se apenas um deles já estava cancelado.
@@ -78,6 +78,18 @@
    - Revoga a RPC antiga que permitia baixar estoque sem a permissão específica; o frontend já usa a RPC segura.
 20. `supabase/verification/20261165_legacy_stock_rpc_revocation_checks.sql`
    - Confirma que anon/authenticated não executam a RPC legada e que a RPC segura permanece disponível.
+21. `supabase/migrations/20261166_atomic_table_close.sql`
+   - Fecha venda, pedidos KDS, pagamento e carrinho em uma única transação.
+22. `supabase/verification/20261166_atomic_table_close_checks.sql`
+   - Verifica as relações e permissões do fechamento transacional.
+23. `supabase/migrations/20261167_atomic_table_stock_consumption.sql`
+   - Inclui consumo idempotente de estoque no fechamento e permite recuperar comandas finalizadas.
+24. `supabase/verification/20261167_atomic_table_stock_checks.sql`
+   - Verifica a baixa de estoque na transação de fechamento.
+25. `supabase/migrations/20261168_store_scoped_table_cart_rpcs.sql`
+   - Substitui RPCs de comanda que presumiam uma única loja por assinaturas com `store_id` explícito.
+26. `supabase/verification/20261168_store_scoped_table_cart_checks.sql`
+   - Confirma isolamento por loja e revogação das assinaturas antigas.
 
 ## Verificações feitas nesta rodada
 
@@ -106,9 +118,12 @@
 12. `20261163_enforce_stock_movement_idempotency.sql` depois da 62; exige índice idempotente de estoque sem apagar duplicidades.
 13. `20261164_stock_quantity_audit_integrity.sql` depois da 63; força toda alteração de saldo a gerar movimento auditável.
 14. `20261165_revoke_legacy_stock_consumption_rpc.sql` depois da 64; revoga a RPC antiga de baixa sem permissão específica.
-15. Implantar os frontends/JS revisados somente depois das migrações 60, 61, 62, 63, 64 e 65.
-16. `20261159_enforce_delivery_fee_quote.sql` por último, depois que a Edge Function e o frontend de checkout público estiverem publicados; esta continua sendo a migração final de enforcement.
-17. Executar as verificações `20261160_manual_delivery_cancellation_compensation_checks.sql`, `20261161_order_cancellation_security_checks.sql`, `20261162_pdv_kds_atomic_checks.sql`, `20261163_stock_idempotency_checks.sql`, `20261164_stock_quantity_audit_checks.sql` e `20261165_legacy_stock_rpc_revocation_checks.sql` após as respectivas migrações.
+15. `20261166_atomic_table_close.sql` depois da 65; cria o fechamento transacional da comanda.
+16. `20261167_atomic_table_stock_consumption.sql` depois da 66; inclui a baixa de estoque na transação e permite recuperação de comandas finalizadas.
+17. `20261168_store_scoped_table_cart_rpcs.sql` depois da 67; passa store_id explícito nas RPCs de comanda.
+18. Implantar os frontends/JS revisados somente depois das migrações 60 a 68.
+19. `20261159_enforce_delivery_fee_quote.sql` por último, depois que a Edge Function e o frontend de checkout público estiverem publicados; esta continua sendo a migração final de enforcement.
+20. Executar as verificações `20261160_manual_delivery_cancellation_compensation_checks.sql`, `20261161_order_cancellation_security_checks.sql`, `20261162_pdv_kds_atomic_checks.sql`, `20261163_stock_idempotency_checks.sql`, `20261164_stock_quantity_audit_checks.sql`, `20261165_legacy_stock_rpc_revocation_checks.sql`, `20261166_atomic_table_close_checks.sql`, `20261167_atomic_table_stock_checks.sql` e `20261168_store_scoped_table_cart_checks.sql` após as respectivas migrações.
 
 A sequência final deve ser revalidada como um pacote antes de qualquer implantação. Não executar parcialmente em produção.
 

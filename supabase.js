@@ -604,7 +604,7 @@ async function dbCloseTableAtomic(saleData, tableNumber, orderIds, paymentMethod
 
   const { data, error } = await supabase.rpc('rpc_close_table_atomic', {
     p_store_id: resolved.storeId,
-    p_table_number: String(tableNumber),
+    p_table_number: Number(tableNumber),
     p_sale: saleRecord,
     p_order_ids: orderIds.map(id => String(id)),
     p_payment_method: method,

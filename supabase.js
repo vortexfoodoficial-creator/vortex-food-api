@@ -419,11 +419,11 @@ async function dbSaveSale(saleData) {
 
   try {
     let localHistory = JSON.parse(localStorage.getItem('vortex_sales_history')) || [];
-    const idx = localHistory.findIndex(s => String(s.id) === String(record.id));
+    const idx = localHistory.findIndex(s => String(s.id) === String(record.id) && String(s.store_id || '') === String(storeId));
     if (idx >= 0) {
       // Reenvio idempotente confirma a existência, mas não pode reverter
       // status/itens que já mudaram no KDS ou no histórico financeiro.
-      localHistory[idx] = { ...localHistory[idx], cloudSyncPending: !!error };
+      localHistory[idx] = { ...localHistory[idx], store_id: storeId, cloudSyncPending: !!error };
     } else {
       localHistory.unshift({ ...record, cloudSyncPending: !!error });
     }
@@ -520,8 +520,8 @@ async function dbSavePdvOrderAtomic(saleData, orderData, options = {}) {
   const markPending = (key, record, pending = true) => {
     try {
       const rows = JSON.parse(localStorage.getItem(key) || '[]');
-      const index = rows.findIndex(row => String(row.id) === orderId);
-      if (index >= 0) rows[index] = { ...rows[index], cloudSyncPending: !!pending };
+      const index = rows.findIndex(row => String(row.id) === orderId && String(row.store_id || '') === String(resolved.storeId));
+      if (index >= 0) rows[index] = { ...rows[index], store_id: resolved.storeId, cloudSyncPending: !!pending };
       else rows.unshift({ ...record, cloudSyncPending: !!pending });
       localStorage.setItem(key, JSON.stringify(rows));
     } catch (error) {}
@@ -617,17 +617,19 @@ async function dbCloseTableAtomic(saleData, tableNumber, orderIds, paymentMethod
   // financeiros se o mesmo fechamento estiver sendo repetido.
   try {
     const history = JSON.parse(localStorage.getItem('vortex_sales_history') || '[]');
-    const saleIndex = history.findIndex(row => String(row.id) === String(saleRecord.id));
-    if (saleIndex >= 0) history[saleIndex] = { ...history[saleIndex], cloudSyncPending: false };
-    else history.unshift({ ...saleRecord, cloudSyncPending: false });
-    localStorage.setItem('vortex_sales_history', JSON.stringify(history));
+    const historyScoped = vortexScopeLocalRows('vortex_sales_history', history, resolved.storeId);
+    const saleIndex = historyScoped.findIndex(row => String(row.id) === String(saleRecord.id) && String(row.store_id || '') === String(resolved.storeId));
+    if (saleIndex >= 0) historyScoped[saleIndex] = { ...historyScoped[saleIndex], store_id: resolved.storeId, cloudSyncPending: false };
+    else historyScoped.unshift({ ...saleRecord, cloudSyncPending: false });
+    localStorage.setItem('vortex_sales_history', JSON.stringify(historyScoped));
   } catch (storageError) {}
 
   try {
-    const orders = JSON.parse(localStorage.getItem('vortex_kds_orders') || '[]');
+    const ordersRaw = JSON.parse(localStorage.getItem('vortex_kds_orders') || '[]');
+    const orders = vortexScopeLocalRows('vortex_kds_orders', ordersRaw, resolved.storeId);
     const ids = new Set(orderIds.map(id => String(id)));
     orders.forEach(order => {
-      if (ids.has(String(order.id)) && /^Mesa\s/i.test(String(order.origin || '')) && order.status !== 'cancelled') {
+      if (ids.has(String(order.id)) && String(order.store_id || '') === String(resolved.storeId) && /^Mesa\s/i.test(String(order.origin || '')) && order.status !== 'cancelled') {
         order.status = 'finished';
         order.payment = method;
         order.payMethod = method;
@@ -830,8 +832,8 @@ async function dbSaveKdsOrderMinimal(orderData) {
   const { data, error } = await supabase.rpc('rpc_create_kds_order', { p_store_id: resolved.storeId, p_order: record });
   try {
     let localOrders = JSON.parse(localStorage.getItem('vortex_kds_orders')) || [];
-    const index = localOrders.findIndex(order => String(order.id) === String(record.id));
-    if (index >= 0) localOrders[index] = { ...localOrders[index], cloudSyncPending: !!error };
+    const index = localOrders.findIndex(order => String(order.id) === String(record.id) && String(order.store_id || '') === String(resolved.storeId));
+    if (index >= 0) localOrders[index] = { ...localOrders[index], store_id: resolved.storeId, cloudSyncPending: !!error };
     else localOrders.unshift({ ...record, cloudSyncPending: !!error });
     localStorage.setItem('vortex_kds_orders', JSON.stringify(localOrders));
   } catch(e) {}

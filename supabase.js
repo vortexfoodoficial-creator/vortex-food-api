@@ -476,7 +476,11 @@ async function dbFetchSales() {
     localPending = Array.isArray(cached) ? cached.filter(sale => sale && sale.cloudSyncPending === true) : [];
   } catch(e) {}
   const mergedSales = new Map(mapped.map(sale => [String(sale.id), sale]));
-  localPending.forEach(sale => mergedSales.set(String(sale.id), sale));
+  // A nuvem vence quando já existe o mesmo ID: uma resposta perdida pode ter
+  // deixado o cache marcado como pendente mesmo depois do commit no servidor.
+  localPending.forEach(sale => {
+    if (!mergedSales.has(String(sale.id))) mergedSales.set(String(sale.id), sale);
+  });
   const finalSales = vortexMarkFetchArraySource(Array.from(mergedSales.values()), true);
   try { localStorage.setItem('vortex_sales_history', JSON.stringify(finalSales)); } catch(e) {}
   return finalSales;
@@ -523,10 +527,11 @@ async function dbSaveKdsOrder(orderData) {
   if (error) console.error('Erro ao salvar KDS:', error);
 
   try {
+    const localRecord = { ...record, cloudSyncPending: !!error };
     let localKds = JSON.parse(localStorage.getItem('vortex_kds_orders')) || [];
     const idx = localKds.findIndex(o => String(o.id) === String(record.id));
-    if (idx >= 0) localKds[idx] = { ...localKds[idx], ...record };
-    else localKds.unshift(record);
+    if (idx >= 0) localKds[idx] = { ...localKds[idx], ...localRecord };
+    else localKds.unshift(localRecord);
     localStorage.setItem('vortex_kds_orders', JSON.stringify(localKds));
   } catch(e) {}
 
@@ -984,7 +989,10 @@ async function dbFetchKdsOrders() {
     localOrders = [];
   }
 
-  const localMap = new Map(localOrders.map(order => {
+  // Só preserva registros locais realmente pendentes. Registros já confirmados
+  // que não vieram da nuvem não devem reaparecer como pedidos fantasmas.
+  const localPendingOrders = localOrders.filter(order => order && order.cloudSyncPending === true);
+  const localMap = new Map(localPendingOrders.map(order => {
     const safeOrder = { ...order };
     if (String(safeOrder.origin || '').toLowerCase().includes('delivery')) delete safeOrder.code;
     return [String(safeOrder.id), safeOrder];
@@ -994,6 +1002,7 @@ async function dbFetchKdsOrders() {
     localMap.set(String(remoteOrder.id), {
       ...localOrder,
       ...remoteOrder,
+      cloudSyncPending: false,
       displayId: remoteOrder.displayId || localOrder.displayId || localOrder.displayid || null
     });
   });

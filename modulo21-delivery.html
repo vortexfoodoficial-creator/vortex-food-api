@@ -1682,7 +1682,8 @@
         delivery_returned:'Pedido retornado',delivery_payment_updated:'Pagamento do pedido atualizado',
         delivery_distance_updated:'Distância da entrega atualizada',
         delivery_confirmed:'Entrega confirmada',courier_payment_settled:'Repasse ao motoboy registrado',
-        delivery_manual_confirmed:'Entrega confirmada manualmente'
+        delivery_manual_confirmed:'Entrega confirmada manualmente',
+        order_cancelled_after_dispatch:'Pedido cancelado após saída; compensação decidida pela loja'
       };
       return labels[eventType] || 'Atualização da entrega';
     }
@@ -2483,7 +2484,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
           '<span>Total calculado: <strong>'+total.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+'</strong></span>' +
           '<span style="color:var(--warning);">Pendente: <strong>'+due.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+'</strong></span>' +
           '<span style="color:var(--success);">Já pago: <strong>'+paid.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+'</strong></span></div>' +
-          '<div style="font-size:.72rem;margin-top:6px;">'+rows.length+' entrega(s) · '+rows.filter(row=>row.amount==null).length+' sem remuneração definida</div>';
+          '<div style="font-size:.72rem;margin-top:6px;">'+rows.length+' lançamento(s) · '+rows.filter(row=>row.amount==null).length+' sem remuneração definida</div>';
         if(!rows.length) {
           if(recoveryAction) recoveryAction.style.display='none';
           host.innerHTML='<div style="padding:18px;text-align:center;color:var(--text-muted);">Nenhum repasse registrado neste período.</div>';
@@ -2502,7 +2503,7 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
           const groupPaid=groupRows.filter(x=>x.amount!=null&&x.payout_status==='paid').reduce((sum,x)=>sum+Number(x.amount||0),0);
           return '<section style="border:1px solid var(--border);border-radius:11px;padding:11px;margin-bottom:10px;background:var(--bg-main);">' +
             '<div style="font-weight:800;">'+escapeDeliveryHtml(group.name)+'</div>' +
-            '<div style="font-size:.74rem;color:var(--text-muted);margin:4px 0 8px;">'+groupRows.length+' entrega(s) · Total '+groupTotal.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+
+            '<div style="font-size:.74rem;color:var(--text-muted);margin:4px 0 8px;">'+groupRows.length+' lançamento(s) · Total '+groupTotal.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+
             ' · Pendente '+groupDue.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+' · Pago '+groupPaid.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})+'</div>' +
             groupRows.map(row=>{
               const amount=row.amount==null?'Valor não definido':Number(row.amount).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});

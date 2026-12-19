@@ -1299,9 +1299,9 @@ async function dbRetryPendingStockConsumption() {
     ));
     const failed = results.filter(result => !result || result.success !== true).length;
     const succeeded = results.length - failed;
-    const hasMovements = results.some(result => result && result.success === true && Number(result.movements) > 0);
-
-    if (hasMovements) {
+    // Mesmo quando a RPC responde "já processado", atualizamos o cache: a
+    // tentativa anterior pode ter confirmado no banco e perdido a resposta local.
+    if (results.length) {
       const [cloudStock, cloudMovements] = await Promise.all([
         typeof dbFetchStock === 'function' ? dbFetchStock() : Promise.resolve(null),
         typeof dbFetchStockMovements === 'function' ? dbFetchStockMovements() : Promise.resolve(null)

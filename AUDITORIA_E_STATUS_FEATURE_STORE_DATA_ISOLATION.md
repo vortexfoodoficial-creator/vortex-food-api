@@ -35,29 +35,37 @@
 2. `supabase.js`
    - Expõe a nova RPC por `window.VortexDelivery.registerCancellationCompensation`.
    - Passa explicitamente o `store_id` ao cancelar pedido, evitando depender de usuário associado a uma única loja.
+   - Adiciona `dbSavePdvOrderAtomic`, reconciliação do cache local com a nuvem e repetição automática de gravações pendentes ao abrir PDV/Mesas/KDS ou recuperar conexão.
 
 3. `modulo21-delivery.html`
    - Adiciona ação para o gestor registrar a decisão quando o pedido cancelado ainda estiver em uma parada de rota iniciada.
    - Atualiza o extrato para diferenciar entrega concluída de compensação por cancelamento.
 4. `modulo22-motoboy.html`
    - Exibe as compensações separadamente no histórico/financeiro do próprio entregador, inclusive quando não há entrega concluída no período.
-5. `modulo15-financeiro.html` e `modulo10-relatorios.html`
+5. `modulo3-pdv.html`, `modulo5-mesas.html` e `modulo7-8-kds-pedidos.html`
+   - PDV usa gravação transacional única para venda + KDS.
+   - PDV, Mesas e KDS retomam automaticamente gravações pendentes após abrir o módulo.
+6. `modulo15-financeiro.html` e `modulo10-relatorios.html`
    - Continuam somando o mesmo ledger de remuneração, agora incluindo compensações; os rótulos deixam isso explícito.
-6. `20261156_public_delivery_fee_quote_checkout.sql`
+7. `20261156_public_delivery_fee_quote_checkout.sql`
    - Corrigida uma dependência ausente: cria `vortex_sales_history.public_request_id` e índice único por loja.
    - Persiste a mesma chave de idempotência no histórico de vendas tanto no primeiro envio quanto no reenvio idempotente.
-7. `20261158_fix_delivery_item_cancellation_financials.sql`
+8. `20261158_fix_delivery_item_cancellation_financials.sql`
    - Quando todos os itens são concedidos (`waive`), o histórico de vendas também passa a receber `status='cancelled'`; itens mantidos como cobrados (`charge`) continuam preservados na venda.
-8. `supabase/verification/20261160_manual_delivery_cancellation_compensation_checks.sql`
+9. `supabase/verification/20261160_manual_delivery_cancellation_compensation_checks.sql`
    - Adiciona verificações pós-implantação de colunas, índice de idempotência, permissões, RLS, SECURITY DEFINER e trigger de reversão de cupons/promoções.
-9. `supabase/preflight_delivery_promotions.sql`
+10. `supabase/preflight_delivery_promotions.sql`
    - Atualiza o escopo da pré-verificação para cobrir também a migração 61.
-10. `supabase/migrations/20261161_secure_order_cancellation_rpc.sql`
+11. `supabase/migrations/20261161_secure_order_cancellation_rpc.sql`
    - Substitui a autorização baseada em associação a uma única loja por `p_store_id` explícito e valida `vortex_user_has_store_access` e permissões específicas no servidor.
    - Sincroniza KDS e histórico mesmo se apenas um deles já estava cancelado.
    - Antes da saída, cancela a parada e libera a rota/entregador quando apropriado; depois da saída, mantém a parada para decisão manual de compensação.
-11. `supabase/verification/20261161_order_cancellation_security_checks.sql`
+12. `supabase/verification/20261161_order_cancellation_security_checks.sql`
    - Confere assinatura com `store_id`, SECURITY DEFINER, validação de permissão e revogação da assinatura antiga.
+13. `supabase/migrations/20261162_sync_kds_payment_aliases.sql`
+   - Sincroniza `payment`, `paymethod` e `pay_method` e cria a RPC transacional `rpc_create_pdv_order_atomic`, que grava venda e KDS na mesma transação.
+14. `supabase/verification/20261162_pdv_kds_atomic_checks.sql`
+   - Verifica a RPC atômica, permissões e aliases de pagamento no KDS.
 
 ## Verificações feitas nesta rodada
 
@@ -83,9 +91,10 @@
 9. Implantar os frontends/JS revisados, incluindo `cliente-delivery.html`, `modulo21-delivery.html`, `modulo-cupons.html` e `supabase.js`.
 10. `20261160_manual_delivery_cancellation_compensation.sql` depois da 58.
 11. `20261161_secure_order_cancellation_rpc.sql` depois da 60; atualiza o cancelamento integral com verificação de permissão e sincronização de paradas pré-despacho.
-12. Implantar os frontends/JS revisados somente depois das migrações 60 e 61.
-13. `20261159_enforce_delivery_fee_quote.sql` por último, depois que a Edge Function e o frontend de checkout público estiverem publicados; esta continua sendo a migração final de enforcement.
-14. Executar as verificações `20261160_manual_delivery_cancellation_compensation_checks.sql` e `20261161_order_cancellation_security_checks.sql` após as respectivas migrações.
+12. `20261162_sync_kds_payment_aliases.sql` depois da 61.
+13. Implantar os frontends/JS revisados somente depois das migrações 60, 61 e 62.
+14. `20261159_enforce_delivery_fee_quote.sql` por último, depois que a Edge Function e o frontend de checkout público estiverem publicados; esta continua sendo a migração final de enforcement.
+15. Executar as verificações `20261160_manual_delivery_cancellation_compensation_checks.sql`, `20261161_order_cancellation_security_checks.sql` e `20261162_pdv_kds_atomic_checks.sql` após as respectivas migrações.
 
 A sequência final deve ser revalidada como um pacote antes de qualquer implantação. Não executar parcialmente em produção.
 

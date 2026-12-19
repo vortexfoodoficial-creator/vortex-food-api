@@ -739,9 +739,14 @@ async function dbRetryPendingOrderSync() {
       const order = allOrders.find(row => String(row.id) === id);
       const origin = String(order?.origin || '').toLowerCase();
       const channel = String(sale?.channel || '').toLowerCase();
+      // Delivery usa RPCs próprias que validam orçamento/quote; nunca tentar
+      // recriar pedido de entrega pela RPC genérica do KDS.
+      if (origin.includes('delivery') || channel.includes('delivery')) {
+        console.warn('Pedido de delivery pendente exige reconciliação pela rotina de quote específica:', id);
+        continue;
+      }
       const isPdvPair = sale && order &&
-        !origin.includes('mesa') && !origin.includes('delivery') &&
-        !channel.includes('mesa') && !channel.includes('delivery') &&
+        !origin.includes('mesa') && !channel.includes('mesa') &&
         ['new','received'].includes(String(order.status || 'new').toLowerCase());
       if (isPdvPair) {
         tasks.push(dbSavePdvOrderAtomic(

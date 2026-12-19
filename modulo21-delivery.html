@@ -2862,9 +2862,12 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
         }
       }
       try {
+        const activeStoreId = String(localStorage.getItem('vortex_active_store_id') || window.VORTEX_ACTIVE_STORE_ID || '');
         const kds = JSON.parse(localStorage.getItem('vortex_kds_orders') || '[]');
         const sales = JSON.parse(localStorage.getItem('vortex_sales_history') || '[]');
-        const allNumbers = [...(Array.isArray(kds) ? kds : []), ...(Array.isArray(sales) ? sales : [])]
+        const scopedKds = (Array.isArray(kds) ? kds : []).filter(item => activeStoreId && String(item.store_id || '') === activeStoreId);
+        const scopedSales = (Array.isArray(sales) ? sales : []).filter(item => activeStoreId && String(item.store_id || '') === activeStoreId);
+        const allNumbers = [...scopedKds, ...scopedSales]
           .map(item => parseInt(item.displayId || item.display_id || item.displayid || item.code || item.id, 10))
           .filter(number => Number.isSafeInteger(number) && number > 0);
         return allNumbers.length ? Math.max(...allNumbers) + 1 : 1;

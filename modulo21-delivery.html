@@ -2782,14 +2782,16 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
     function readLocalKdsOrders() {
       try {
         const parsed = JSON.parse(localStorage.getItem('vortex_kds_orders') || '[]');
-        return Array.isArray(parsed) ? parsed.map(order => {
+        const activeStoreId = String(localStorage.getItem('vortex_active_store_id') || window.VORTEX_ACTIVE_STORE_ID || '');
+        if (!activeStoreId || !Array.isArray(parsed)) return [];
+        return parsed.filter(order => String(order.store_id || '') === activeStoreId).map(order => {
           if (String(order.origin || '').toLowerCase().includes('delivery')) {
             const safeOrder = { ...order };
             delete safeOrder.code;
             return safeOrder;
           }
           return order;
-        }) : [];
+        });
       } catch (error) {
         return [];
       }
@@ -2797,7 +2799,9 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
 
     function saveLocalKdsOrders(orders) {
       deliveryLastLocalMutationAt = Date.now();
-      localStorage.setItem('vortex_kds_orders', JSON.stringify(orders));
+      const activeStoreId = String(localStorage.getItem('vortex_active_store_id') || window.VORTEX_ACTIVE_STORE_ID || '');
+      const scoped = (Array.isArray(orders) ? orders : []).filter(order => activeStoreId && String(order.store_id || '') === activeStoreId);
+      localStorage.setItem('vortex_kds_orders', JSON.stringify(scoped));
     }
 
     function getDeliverySupabaseClient() {
@@ -3580,13 +3584,12 @@ async function submitDispatchStopOrder(routeId,orderIds,successMessage) {
       loadActiveOrders();
     }, 6000);
 
-    window.onload = function() {
-      // A interface e os pedidos locais aparecem sem esperar o carregamento dos cadastros.
+    window.onload = async function() {
+      // Resolve o tenant antes de exibir qualquer pedido ou cache local.
+      if (typeof vortexGetCurrentStoreId === 'function') await vortexGetCurrentStoreId();
+      await loadStoreSettings();
+      await Promise.all([loadActiveOrders(), loadDispatchRoutes()]);
       renderCatalog();
-      loadActiveOrders();
-      loadDispatchRoutes();
-      // Equipe/configurações são sincronizadas em paralelo, sem bloquear a tela inicial.
-      loadStoreSettings();
       window.setInterval(loadDispatchRoutes,15000);
     };
   </script>

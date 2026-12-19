@@ -118,6 +118,7 @@ JOIN pg_namespace n ON n.oid=p.pronamespace
 WHERE n.nspname='public'
   AND p.proname IN (
     'rpc_consume_stock_for_order_secure',
+    'rpc_consume_stock_for_order',
     'rpc_adjust_stock_item',
     'rpc_save_stock_items',
     'rpc_get_kds_orders',

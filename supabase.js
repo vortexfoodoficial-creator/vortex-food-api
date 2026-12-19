@@ -1828,15 +1828,20 @@ async function dbFetchCatalog() {
     return catalog;
   }
 
-  const cacheStoreId = localStorage.getItem('vortex_products_catalog_store_id');
-  if (cacheStoreId !== String(storeId)) {
+  const cacheMarkers = {
+    products: localStorage.getItem('vortex_products_catalog_store_id'),
+    groups: localStorage.getItem('vortex_groups_catalog_store_id'),
+    complements: localStorage.getItem('vortex_complements_catalog_store_id')
+  };
+  const cacheIsScoped = Object.values(cacheMarkers).every(marker => marker === String(storeId));
+  if (!cacheIsScoped) {
     try {
       const oldProducts = localStorage.getItem('vortex_products_catalog');
       const oldGroups = localStorage.getItem('vortex_groups_catalog');
       const oldComplements = localStorage.getItem('vortex_complements_catalog');
-      if (oldProducts) localStorage.setItem('vortex_products_catalog_archive_' + (cacheStoreId || 'unscoped'), oldProducts);
-      if (oldGroups) localStorage.setItem('vortex_groups_catalog_archive_' + (cacheStoreId || 'unscoped'), oldGroups);
-      if (oldComplements) localStorage.setItem('vortex_complements_catalog_archive_' + (cacheStoreId || 'unscoped'), oldComplements);
+      if (oldProducts) localStorage.setItem('vortex_products_catalog_archive_' + (cacheMarkers.products || 'unscoped'), oldProducts);
+      if (oldGroups) localStorage.setItem('vortex_groups_catalog_archive_' + (cacheMarkers.groups || 'unscoped'), oldGroups);
+      if (oldComplements) localStorage.setItem('vortex_complements_catalog_archive_' + (cacheMarkers.complements || 'unscoped'), oldComplements);
     } catch (error) {}
     return { products: [], groups: [], complements: [] };
   }

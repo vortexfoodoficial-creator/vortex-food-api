@@ -5,6 +5,16 @@
 
 BEGIN;
 
+-- O histórico de vendas também precisa carregar a chave pública de idempotência.
+-- Sem esta coluna, o checkout consegue criar o KDS, mas falha ao sincronizar a venda.
+ALTER TABLE public.vortex_sales_history
+  ADD COLUMN IF NOT EXISTS public_request_id uuid;
+
+CREATE UNIQUE INDEX IF NOT EXISTS vortex_sales_history_public_request_unique
+  ON public.vortex_sales_history(store_id,public_request_id)
+  WHERE public_request_id IS NOT NULL;
+
+
 CREATE OR REPLACE FUNCTION public.rpc_create_public_delivery_order(
   p_store_id uuid,
   p_client_name text,

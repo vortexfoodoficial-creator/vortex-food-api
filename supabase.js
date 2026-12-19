@@ -1808,12 +1808,30 @@ async function dbSaveCatalog(catalogData) {
 }
 
 async function dbSaveCoupons(coupons) {
-  return await dbSaveStoreDocument('coupons', Array.isArray(coupons) ? coupons : []);
+  const storeId = await vortexGetCurrentStoreId();
+  if (!storeId) return { data: null, error: new Error('Estabelecimento ativo não identificado.') };
+  const payload = Array.isArray(coupons) ? coupons : [];
+  const result = await dbSaveStoreDocument('coupons', payload);
+  if (!result?.error) {
+    localStorage.setItem('vortex_coupons_catalog', JSON.stringify(payload));
+    localStorage.setItem('vortex_coupons_catalog_store_id', String(storeId));
+  }
+  return result;
 }
 
 async function dbFetchCoupons() {
+  const storeId = await vortexGetCurrentStoreId();
+  if (!storeId) return null;
   const data = await dbFetchStoreDocument('coupons');
-  return Array.isArray(data) ? data : null;
+  if (Array.isArray(data)) {
+    localStorage.setItem('vortex_coupons_catalog', JSON.stringify(data));
+    localStorage.setItem('vortex_coupons_catalog_store_id', String(storeId));
+    return data;
+  }
+  if (localStorage.getItem('vortex_coupons_catalog_store_id') === String(storeId)) {
+    try { return JSON.parse(localStorage.getItem('vortex_coupons_catalog') || '[]'); } catch (error) {}
+  }
+  return null;
 }
 
 async function dbSaveLoyalty(data) {

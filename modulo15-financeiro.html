@@ -915,6 +915,21 @@ function formatFloatToCurrency(num) {
      */
     async function loadFinancialData(forceRefresh = false) {
       applyTheme();
+      if (typeof dbFetchStoreSettings === 'function') {
+        const cloudSettings = await dbFetchStoreSettings();
+        if (cloudSettings && typeof cloudSettings === 'object') {
+          let currentSettings = {};
+          try { currentSettings = JSON.parse(localStorage.getItem('vortex_store_settings') || '{}') || {}; } catch (error) {}
+          const mergedSettings = {
+            ...currentSettings,
+            ...cloudSettings,
+            storeName: cloudSettings.storeName || cloudSettings.store_name || currentSettings.storeName || 'MEU ESTABELECIMENTO',
+            storeAddress: cloudSettings.storeAddress || cloudSettings.store_address || currentSettings.storeAddress || '',
+            phone: cloudSettings.phone || currentSettings.phone || ''
+          };
+          localStorage.setItem('vortex_store_settings', JSON.stringify(mergedSettings));
+        }
+      }
       if (typeof dbFetchBankAccounts === 'function') await dbFetchBankAccounts();
 
       const settings = JSON.parse(localStorage.getItem('vortex_store_settings')) || { storeName: 'MEU ESTABELECIMENTO' };

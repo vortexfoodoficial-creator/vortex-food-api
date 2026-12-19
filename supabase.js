@@ -1211,10 +1211,9 @@ async function dbFetchKdsOrders() {
     localOrders = [];
   }
 
-  // Só preserva registros locais realmente pendentes. Registros já confirmados
-  // que não vieram da nuvem não devem reaparecer como pedidos fantasmas.
-  const localPendingOrders = localOrders.filter(order => order && order.cloudSyncPending === true);
-  const localMap = new Map(localPendingOrders.map(order => {
+  // Preserva o histórico local que pode não estar no recorte retornado pela RPC;
+  // quando o mesmo ID existe na nuvem, a versão remota prevalece e limpa a pendência.
+  const localMap = new Map(localOrders.map(order => {
     const safeOrder = { ...order };
     if (String(safeOrder.origin || '').toLowerCase().includes('delivery')) delete safeOrder.code;
     return [String(safeOrder.id), safeOrder];

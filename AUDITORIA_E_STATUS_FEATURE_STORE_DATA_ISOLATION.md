@@ -74,7 +74,9 @@
 8. `20261158_fix_delivery_item_cancellation_financials.sql`
 9. Implantar os frontends/JS revisados, incluindo `cliente-delivery.html`, `modulo21-delivery.html`, `modulo-cupons.html` e `supabase.js`.
 10. `20261159_enforce_delivery_fee_quote.sql` por último na sequência anterior.
-11. `20261160_manual_delivery_cancellation_compensation.sql` depois da 59 e antes do frontend que chama sua RPC.
+11. `20261160_manual_delivery_cancellation_compensation.sql` depois da 59.
+12. `20261161_secure_order_cancellation_rpc.sql` depois da 60; atualiza o cancelamento integral com verificação de permissão e sincronização de paradas pré-despacho.
+13. Executar as verificações `20261160_manual_delivery_cancellation_compensation_checks.sql` e `20261161_order_cancellation_security_checks.sql` após as respectivas migrações.
 
 A sequência final deve ser revalidada como um pacote antes de qualquer implantação. Não executar parcialmente em produção.
 

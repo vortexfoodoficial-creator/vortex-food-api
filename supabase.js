@@ -266,16 +266,45 @@ async function dbSaveStoreSettings(settingsData) {
 
   const { data, error } = await supabase.from('vortex_store_settings').upsert([record], { onConflict: 'store_id,id' });
   if (error) console.error('Erro ao salvar configurações no Supabase:', error);
+  else localStorage.setItem('vortex_store_settings_store_id', String(storeId));
   return { data, error };
 }
 
 async function dbFetchStoreSettings() {
   const supabase = getSupabase();
-  if (!supabase) return null;
   const storeId = await vortexGetCurrentStoreId();
-  if (!storeId) return null;
+  const cacheStoreId = localStorage.getItem('vortex_store_settings_store_id');
+  if (!storeId) {
+    try {
+      const oldSettings = localStorage.getItem('vortex_store_settings');
+      const oldLogo = localStorage.getItem('vortex_store_logo');
+      if (oldSettings) localStorage.setItem('vortex_store_settings_archive_' + (cacheStoreId || 'unscoped'), oldSettings);
+      if (oldLogo) localStorage.setItem('vortex_store_logo_archive_' + (cacheStoreId || 'unscoped'), oldLogo);
+      localStorage.removeItem('vortex_store_settings');
+      localStorage.removeItem('vortex_store_logo');
+      localStorage.removeItem('vortex_store_settings_store_id');
+    } catch (storageError) {}
+    return null;
+  }
+  if (cacheStoreId && cacheStoreId !== String(storeId)) {
+    try {
+      const oldSettings = localStorage.getItem('vortex_store_settings');
+      const oldLogo = localStorage.getItem('vortex_store_logo');
+      if (oldSettings) localStorage.setItem('vortex_store_settings_archive_' + cacheStoreId, oldSettings);
+      if (oldLogo) localStorage.setItem('vortex_store_logo_archive_' + cacheStoreId, oldLogo);
+      localStorage.removeItem('vortex_store_settings');
+      localStorage.removeItem('vortex_store_logo');
+    } catch (storageError) {}
+  }
+  if (!supabase) return null;
   const { data, error } = await supabase.rpc('rpc_get_store_operational_settings');
-  if (error) return null;
+  if (error) {
+    if (cacheStoreId === String(storeId)) {
+      try { return JSON.parse(localStorage.getItem('vortex_store_settings') || 'null'); } catch (storageError) {}
+    }
+    return null;
+  }
+  localStorage.setItem('vortex_store_settings_store_id', String(storeId));
   return data || null;
 }
 

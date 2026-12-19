@@ -1702,14 +1702,19 @@ async function dbSaveStockMovements(movements) {
 }
 
 async function dbFetchStockMovements() {
+  const storeId = await vortexGetCurrentStoreId();
+  if (!storeId) {
+    localStorage.setItem('vortex_stock_movements','[]');
+    localStorage.removeItem('vortex_stock_movements_store_id');
+    return [];
+  }
   const supabase = getSupabase();
   if (!supabase) return null;
-  const storeId = await vortexGetCurrentStoreId();
-  if (!storeId) return [];
   const { data, error } = await supabase.rpc('rpc_get_stock_movements', { p_store_id: storeId });
   if (error || !Array.isArray(data)) return null;
-  return data.map(movement => ({
+  const movements = data.map(movement => ({
     id: movement.id,
+    store_id: storeId,
     order_id: movement.order_id,
     item_id: movement.item_id,
     item_name: movement.item_name,
@@ -1720,17 +1725,23 @@ async function dbFetchStockMovements() {
     created_at: movement.created_at,
     date: movement.created_at ? new Date(movement.created_at).toLocaleString('pt-BR') : ''
   }));
-}
-
-async function dbFetchStock() {
+  localStorage.setItem('vortex_stock_movements', JSON.stringify(movements));
+  localStorage.setItem('vortex_stock_movements_store_id', String(storeId));
+  return movements;
+}async function dbFetchStock() {
+  const storeId = await vortexGetCurrentStoreId();
+  if (!storeId) {
+    localStorage.setItem('vortex_stock_items','[]');
+    localStorage.removeItem('vortex_stock_items_store_id');
+    return [];
+  }
   const supabase = getSupabase();
   if (!supabase) return null;
-  const storeId = await vortexGetCurrentStoreId();
-  if (!storeId) return [];
   const { data, error } = await supabase.rpc('rpc_get_stock_items', { p_store_id: storeId });
   if (error || !Array.isArray(data)) return null;
-  return data.map(i => ({
+  const items = data.map(i => ({
     id: i.id,
+    store_id: storeId,
     name: i.name,
     category: i.category,
     unit: i.unit,
@@ -1739,10 +1750,10 @@ async function dbFetchStock() {
     minStock: parseFloat(i.min_stock) || 0,
     barcode: i.barcode || ''
   }));
-}
-
-// Demais Helpers
-async function dbSaveFinancialEntry(entryData) {
+  localStorage.setItem('vortex_stock_items', JSON.stringify(items));
+  localStorage.setItem('vortex_stock_items_store_id', String(storeId));
+  return items;
+}async function dbSaveFinancialEntry(entryData) {
   const supabase = getSupabase();
   if (!supabase) return { error: 'Supabase não inicializado' };
   const storeId = await vortexGetCurrentStoreId();

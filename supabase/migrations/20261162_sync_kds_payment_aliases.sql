@@ -137,8 +137,8 @@ BEGIN
        OR v_existing.client IS DISTINCT FROM v_client
        OR v_existing.address IS DISTINCT FROM v_address
        OR v_existing.payment IS DISTINCT FROM v_payment
-       OR (v_existing.paymethod IS NOT NULL AND v_existing.paymethod IS DISTINCT FROM v_payment)
-       OR (v_existing.pay_method IS NOT NULL AND v_existing.pay_method IS DISTINCT FROM v_payment)
+       OR (NULLIF(BTRIM(v_existing.paymethod),'') IS NOT NULL AND v_existing.paymethod IS DISTINCT FROM v_payment)
+       OR (NULLIF(BTRIM(v_existing.pay_method),'') IS NOT NULL AND v_existing.pay_method IS DISTINCT FROM v_payment)
        OR v_existing.cashgiven IS DISTINCT FROM v_cashgiven
        OR v_existing.change IS DISTINCT FROM v_change
        OR v_existing.time IS DISTINCT FROM v_time
@@ -156,10 +156,10 @@ BEGIN
       RAISE EXCEPTION 'Este identificador já pertence a outro pedido. O registro existente foi preservado.';
     END IF;
 
-    IF v_existing.paymethod IS NULL OR v_existing.pay_method IS NULL THEN
+    IF NULLIF(BTRIM(v_existing.paymethod),'') IS NULL OR NULLIF(BTRIM(v_existing.pay_method),'') IS NULL THEN
       UPDATE public.vortex_kds_orders
-      SET paymethod=COALESCE(paymethod,v_payment),
-          pay_method=COALESCE(pay_method,v_payment)
+      SET paymethod=COALESCE(NULLIF(BTRIM(paymethod),''),v_payment),
+          pay_method=COALESCE(NULLIF(BTRIM(pay_method),''),v_payment)
       WHERE store_id=p_store_id AND id=v_order_id;
     END IF;
 
@@ -210,6 +210,7 @@ DECLARE
   v_order_result jsonb;
   v_sale_total numeric;
   v_order_total numeric;
+  v_distinct_item_count integer;
 BEGIN
   IF auth.uid() IS NULL OR NOT public.vortex_user_has_store_access(p_store_id) THEN
     RAISE EXCEPTION 'Acesso ao estabelecimento não autorizado.';
@@ -243,6 +244,12 @@ BEGIN
      OR array_position(v_order_items,NULL) IS NOT NULL
      OR v_sale_items IS DISTINCT FROM v_order_items THEN
     RAISE EXCEPTION 'Os itens da venda e do KDS precisam compartilhar os mesmos itemId, na mesma ordem.';
+  END IF;
+
+  SELECT COUNT(DISTINCT item_id) INTO v_distinct_item_count
+  FROM unnest(v_sale_items) AS u(item_id);
+  IF v_distinct_item_count <> cardinality(v_sale_items) THEN
+    RAISE EXCEPTION 'A venda contém itemId duplicado; cada item precisa de um identificador único.';
   END IF;
 
   v_sale_total := COALESCE(NULLIF(p_sale->>'total','')::numeric,0);

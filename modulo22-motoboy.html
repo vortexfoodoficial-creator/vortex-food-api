@@ -338,14 +338,27 @@
         const paymentCounts = rows.reduce((counts,row) => { const method=String(row.payment_method||'').toLowerCase(); if(method==='pix' && row.payment_status==='paid') counts.pixPaid++; else if(method==='pix') counts.pixPending++; else if(method==='dinheiro') counts.cash++; else if(method) counts.card++; return counts; },{pixPaid:0,pixPending:0,cash:0,card:0});
         summary.innerHTML = '<div class="meta-label">Remuneração das entregas</div><div class="meta-value" style="color:var(--success)">' +
           money(total) + '</div><div class="small muted" style="margin-top:5px;">A receber: ' + money(pendingAmount) + ' · Já recebido: ' + money(paidAmount) +
-          ' · ' + pending + ' entrega(s) sem valor definido</div>' +
+          ' · ' + pending + ' lançamento(s) sem valor definido</div>' +
           (payoutLoadError ? '<div class="small" style="color:var(--warning);margin-top:5px;">Financeiro ainda não sincronizado: ' + escapeHtml(payoutLoadError) + '</div>' : '') +
           '<div class="small muted" style="margin-top:6px;">Pagamentos dos clientes: Pix pago ' + paymentCounts.pixPaid + ' · Pix pendente ' + paymentCounts.pixPending + ' · Dinheiro ' + paymentCounts.cash + ' · Cartão/vale ' + paymentCounts.card + '</div>';
-        if (!rows.length) {
-          host.innerHTML = '<p class="small muted">Nenhuma entrega concluída neste período.</p>';
+        const compensationRows = payouts.filter(item => item.entry_type === 'cancellation_compensation');
+        const compensationMarkup = compensationRows.map(item => {
+          const state = item.payout_status === 'paid'
+            ? 'Recebido em ' + dateTime(item.paid_at) + ' · ' + escapeHtml(item.payment_method || 'Forma não informada')
+            : 'Pendente de repasse pelo estabelecimento';
+          return '<article class="history-item" style="display:block;border:1px solid var(--warning);border-radius:12px;padding:11px;margin-bottom:8px;">' +
+            '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;"><strong>Pedido #' +
+            escapeHtml(item.display_id || item.order_id) + ' · Compensação por cancelamento</strong><span class="small muted">' + dateTime(item.entry_at || item.delivered_at) + '</span></div>' +
+            '<div class="small" style="margin-top:6px;"><strong>Valor decidido pela loja:</strong> ' + money(item.amount || 0) + '</div>' +
+            '<div class="small muted" style="margin-top:4px;">' + escapeHtml(item.decision_notes || 'Sem observações registradas.') + '</div>' +
+            '<div class="small" style="margin-top:5px;"><strong>Situação:</strong> ' + state + '</div>' +
+          '</article>';
+        }).join('');
+        if (!rows.length && !compensationRows.length) {
+          host.innerHTML = '<p class="small muted">Nenhuma entrega concluída ou compensação registrada neste período.</p>';
           return;
         }
-        host.innerHTML = rows.map(row => {
+        host.innerHTML = compensationMarkup + rows.map(row => {
           const value = row.courier_payment_amount == null
             ? '<strong style="color:var(--warning)">Valor não definido</strong>'
             : '<strong style="color:var(--success)">' + money(row.courier_payment_amount) + '</strong>';

@@ -15,7 +15,7 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
     WHERE table_schema='public' AND table_name='vortex_delivery_courier_ledger'
-      AND column_name='entry_at' AND data_type='timestamp with time zone'
+      AND column_name='entry_at' AND data_type='timestamp with time zone' AND is_nullable='NO'
   ) THEN
     RAISE EXCEPTION 'FALHA: vortex_delivery_courier_ledger.entry_at ausente.';
   END IF;
@@ -84,6 +84,15 @@ BEGIN
       AND prosecdef
   ) THEN
     RAISE EXCEPTION 'FALHA: a RPC de compensação precisa ser SECURITY DEFINER.';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname='vortex_delivery_courier_ledger_entry_at_sync'
+      AND tgrelid='public.vortex_delivery_courier_ledger'::regclass
+      AND NOT tgisinternal
+  ) THEN
+    RAISE EXCEPTION 'FALHA: preenchimento da data original dos lançamentos recuperados ausente.';
   END IF;
 
   IF NOT EXISTS (

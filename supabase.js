@@ -1755,6 +1755,8 @@ async function dbFetchFinancialEntries() {
 }
 
 async function dbFetchCatalog() {
+  const storeId = await vortexGetCurrentStoreId();
+  if (!storeId) return { products: [], groups: [], complements: [] };
   const cloud = await dbFetchStoreDocument('catalog');
   if (cloud && typeof cloud === 'object') {
     const catalog = {
@@ -1762,20 +1764,37 @@ async function dbFetchCatalog() {
       groups: Array.isArray(cloud.groups) ? cloud.groups : [],
       complements: Array.isArray(cloud.complements) ? cloud.complements : []
     };
-    // Mantém os caches locais alinhados à nuvem, inclusive quando o catálogo está vazio.
+    // O cache só pode ser reutilizado dentro do mesmo estabelecimento.
     try {
       localStorage.setItem('vortex_products_catalog', JSON.stringify(catalog.products));
       localStorage.setItem('vortex_groups_catalog', JSON.stringify(catalog.groups));
       localStorage.setItem('vortex_complements_catalog', JSON.stringify(catalog.complements));
+      localStorage.setItem('vortex_products_catalog_store_id', String(storeId));
+      localStorage.setItem('vortex_groups_catalog_store_id', String(storeId));
+      localStorage.setItem('vortex_complements_catalog_store_id', String(storeId));
     } catch (error) {
       console.warn('Não foi possível atualizar o cache local do catálogo:', error);
     }
     return catalog;
   }
+
+  const cacheStoreId = localStorage.getItem('vortex_products_catalog_store_id');
+  if (cacheStoreId !== String(storeId)) {
+    try {
+      const oldProducts = localStorage.getItem('vortex_products_catalog');
+      const oldGroups = localStorage.getItem('vortex_groups_catalog');
+      const oldComplements = localStorage.getItem('vortex_complements_catalog');
+      if (oldProducts) localStorage.setItem('vortex_products_catalog_archive_' + (cacheStoreId || 'unscoped'), oldProducts);
+      if (oldGroups) localStorage.setItem('vortex_groups_catalog_archive_' + (cacheStoreId || 'unscoped'), oldGroups);
+      if (oldComplements) localStorage.setItem('vortex_complements_catalog_archive_' + (cacheStoreId || 'unscoped'), oldComplements);
+    } catch (error) {}
+    return { products: [], groups: [], complements: [] };
+  }
+
   return {
-    products: JSON.parse(localStorage.getItem('vortex_products_catalog')) || [],
-    groups: JSON.parse(localStorage.getItem('vortex_groups_catalog')) || [],
-    complements: JSON.parse(localStorage.getItem('vortex_complements_catalog')) || []
+    products: JSON.parse(localStorage.getItem('vortex_products_catalog') || '[]') || [],
+    groups: JSON.parse(localStorage.getItem('vortex_groups_catalog') || '[]') || [],
+    complements: JSON.parse(localStorage.getItem('vortex_complements_catalog') || '[]') || []
   };
 }
 

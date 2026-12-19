@@ -1863,7 +1863,28 @@ async function dbFetchTableCarts() {
   if (resolved.error || !resolved.storeId) return { data: null, error: resolved.error || new Error('Estabelecimento ativo não identificado.') };
   const { data, error } = await supabase.rpc('rpc_get_table_carts', { p_store_id: resolved.storeId });
   if (error) return { data: null, error };
-  return { data: data && typeof data === 'object' ? data : {}, error: null };
+  const remoteCarts = data && typeof data === 'object' ? data : {};
+  let localCarts = {};
+  try { localCarts = JSON.parse(localStorage.getItem('vortex_table_carts') || '{}') || {}; } catch (storageError) {}
+  const previousStoreId = localStorage.getItem('vortex_table_carts_store_id');
+  let mergedCarts = { ...remoteCarts };
+
+  if (previousStoreId === String(resolved.storeId)) {
+    Object.entries(localCarts).forEach(([tableNumber,cart]) => {
+      if (cart && (cart.cloudSyncPending === true || cart.cloudSyncPendingDelete === true)) {
+        mergedCarts[tableNumber] = cart;
+      }
+    });
+  } else if (Object.keys(localCarts).length) {
+    const archiveKey = previousStoreId
+      ? 'vortex_table_carts_archive_' + previousStoreId
+      : 'vortex_table_carts_archive_unscoped';
+    try { localStorage.setItem(archiveKey, JSON.stringify(localCarts)); } catch (storageError) {}
+  }
+
+  localStorage.setItem('vortex_table_carts', JSON.stringify(mergedCarts));
+  localStorage.setItem('vortex_table_carts_store_id', String(resolved.storeId));
+  return { data: mergedCarts, error: null };
 }
 
 async function dbSaveTableCart(tableNumber, cartData) {
@@ -1871,8 +1892,15 @@ async function dbSaveTableCart(tableNumber, cartData) {
   if (!supabase) return { data: null, error: new Error('Supabase não inicializado.') };
   const resolved = await vortexResolveStoreIdForWrite();
   if (resolved.error || !resolved.storeId) return { data: null, error: resolved.error || new Error('Estabelecimento ativo não identificado.') };
+  const cacheStoreId = localStorage.getItem('vortex_table_carts_store_id');
+  if (cacheStoreId !== String(resolved.storeId)) {
+    return { data: null, error: new Error('O cache de comandas ainda não foi carregado para este estabelecimento. Atualize as mesas antes de salvar.') };
+  }
   const cartPayload = cartData == null ? null : { ...cartData };
-  if (cartPayload) delete cartPayload.cloudSyncPending;
+  if (cartPayload) {
+    delete cartPayload.cloudSyncPending;
+    delete cartPayload.cloudSyncPendingDelete;
+  }
   const { data, error } = await supabase.rpc('rpc_save_table_cart', {
     p_store_id: resolved.storeId,
     p_table_number: Number(tableNumber),

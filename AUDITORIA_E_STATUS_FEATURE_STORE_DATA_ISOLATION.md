@@ -38,6 +38,14 @@
 3. `modulo21-delivery.html`
    - Adiciona ação para o gestor registrar a decisão quando o pedido cancelado ainda estiver em uma parada de rota iniciada.
    - Atualiza o extrato para diferenciar entrega concluída de compensação por cancelamento.
+4. `modulo22-motoboy.html`
+   - Exibe as compensações separadamente no histórico/financeiro do próprio entregador, inclusive quando não há entrega concluída no período.
+5. `modulo15-financeiro.html` e `modulo10-relatorios.html`
+   - Continuam somando o mesmo ledger de remuneração, agora incluindo compensações; os rótulos deixam isso explícito.
+6. `20261156_public_delivery_fee_quote_checkout.sql`
+   - Corrigida uma dependência ausente: cria `vortex_sales_history.public_request_id` e índice único por loja, permitindo que o checkout público sincronize a chave de idempotência entre KDS e histórico de vendas.
+7. `20261158_fix_delivery_item_cancellation_financials.sql`
+   - Quando todos os itens são concedidos (`waive`), o histórico de vendas também passa a receber `status='cancelled'`; itens mantidos como cobrados (`charge`) continuam preservados na venda.
 
 ## Verificações feitas nesta rodada
 
@@ -98,4 +106,5 @@ A sequência final deve ser revalidada como um pacote antes de qualquer implanta
 - O repositório não tem suíte de testes automatizados identificada nas auditorias anteriores.
 - Não foi possível executar PostgreSQL, testes reais de RPC, Supabase Edge Functions ou navegador integrado nesta rodada.
 - Parse estático de JavaScript não comprova comportamento de runtime.
+- A verificação lexical foi repetida nas nove migrações pendentes (45, 47, 49, 50, 53, 56, 58, 59 e 60): todas têm um BEGIN/COMMIT, aspas/delimitadores balanceados e parênteses fechados.
 - A migração 60 e as alterações de frontend ainda não estão implantadas.

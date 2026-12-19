@@ -305,8 +305,10 @@ async function vortexResolveStoreIdForWrite() {
   }
 
   const storeId = String(membership.store_id);
+  window.VORTEX_ACTIVE_STORE_ID = storeId;
+  window.VORTEX_ACTIVE_USER_ID = userData.user.id;
+  try { localStorage.setItem('vortex_active_store_id', storeId); } catch (storageError) {}
   if (window.VortexStoreStorage) window.VortexStoreStorage.setStoreId(storeId, userData.user.id, membership.role);
-  else { window.VORTEX_ACTIVE_STORE_ID = storeId; window.VORTEX_ACTIVE_USER_ID = userData.user.id; }
 
   return { storeId, error: null };
 }

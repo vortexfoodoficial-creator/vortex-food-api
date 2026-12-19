@@ -714,6 +714,9 @@
       document.getElementById('itemCategory').value = 'Ingrediente';
       document.getElementById('itemUnit').value = 'kg';
       document.getElementById('itemQty').value = '';
+      document.getElementById('itemQty').disabled = !(window.VORTEX_AUTH_CONTEXT?.permissions || []).includes('stock.adjust');
+      const qtyLabel = document.querySelector('label[for="itemQty"]');
+      if (qtyLabel) qtyLabel.textContent = 'Quantidade Inicial:';
       document.getElementById('itemCost').value = '';
       document.getElementById('itemMinStock').value = '';
       document.getElementById('itemBarcode').value = '';
@@ -738,7 +741,9 @@
       const existing = id ? items.find(item => String(item.id) === String(id)) : null;
       const canAdjust = permissions.includes('stock.adjust');
       const canViewCosts = permissions.includes('stock.view_costs');
-      const qty = canAdjust ? (parseFloat(document.getElementById('itemQty').value) || 0) : (existing ? Number(existing.qty) || 0 : 0);
+      const qty = existing
+        ? (Number(existing.qty) || 0)
+        : (canAdjust ? (parseFloat(document.getElementById('itemQty').value) || 0) : 0);
       const cost = canViewCosts ? (parseFloat(document.getElementById('itemCost').value) || 0) : (existing ? Number(existing.cost) || 0 : 0);
       const record = { id: id || ('st_' + Date.now()), name, category, unit, qty, cost, minStock, barcode };
       const nextItems = existing ? items.map(item => String(item.id) === String(id) ? { ...item, ...record } : item) : [...items, record];
@@ -769,6 +774,10 @@
       document.getElementById('itemCategory').value = item.category;
       document.getElementById('itemUnit').value = item.unit;
       document.getElementById('itemQty').value = item.qty;
+      // Saldo existente só muda por Entrada/Saída, que gera movimento auditável.
+      document.getElementById('itemQty').disabled = true;
+      const qtyLabel = document.querySelector('label[for="itemQty"]');
+      if (qtyLabel) qtyLabel.textContent = 'Quantidade atual (altere por Entrada/Saída):';
       document.getElementById('itemCost').value = item.cost;
       document.getElementById('itemMinStock').value = item.minStock;
       document.getElementById('itemBarcode').value = item.barcode || '';

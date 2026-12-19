@@ -1,6 +1,6 @@
 # Auditoria e continuidade — feature/store-data-isolation
 
-Última atualização: 2026-12-19
+Última atualização: 2026-12-19 (revisão contínua)
 
 ## Regras de trabalho
 
@@ -56,9 +56,9 @@
 - Branch confirmada: `feature/store-data-isolation`.
 - HEAD confirmado após alterações: `265c8694dd10bb5a822b937c215d7a96684abc7d`.
 - `main` permaneceu em `4e2226d75275813753b1d63063ff076f9c811b08`.
-- Comparação GitHub: branch feature divergente, 1416 commits à frente e 3 atrás de main. Não sincronizar sem autorização.
-- Sintaxe JavaScript: `supabase.js` e script inline de `modulo21-delivery.html` passaram no parse estático.
-- Migração 60 passou na verificação lexical de aspas, delimitadores dollar-quote e parênteses.
+- Comparação GitHub antes desta atualização documental: branch feature divergente, 1436 commits à frente e 3 atrás de main. Não sincronizar sem autorização.
+- Sintaxe JavaScript: `supabase.js`, `cliente-delivery.html`, `modulo21-delivery.html`, `modulo22-motoboy.html`, `modulo15-financeiro.html` e `modulo10-relatorios.html` passaram no parse estático.
+- As migrações 56, 58, 60 e 61 e os scripts de verificação passaram na verificação lexical de aspas, delimitadores dollar-quote e parênteses.
 - Não há execução PostgreSQL disponível nesta auditoria; a migração ainda precisa de validação em ambiente Supabase de teste.
 - Nenhuma migração foi aplicada; nenhuma Edge Function ou frontend foi implantado.
 
@@ -73,10 +73,11 @@
 7. `20261156_public_delivery_fee_quote_checkout.sql`
 8. `20261158_fix_delivery_item_cancellation_financials.sql`
 9. Implantar os frontends/JS revisados, incluindo `cliente-delivery.html`, `modulo21-delivery.html`, `modulo-cupons.html` e `supabase.js`.
-10. `20261159_enforce_delivery_fee_quote.sql` por último na sequência anterior.
-11. `20261160_manual_delivery_cancellation_compensation.sql` depois da 59.
-12. `20261161_secure_order_cancellation_rpc.sql` depois da 60; atualiza o cancelamento integral com verificação de permissão e sincronização de paradas pré-despacho.
-13. Executar as verificações `20261160_manual_delivery_cancellation_compensation_checks.sql` e `20261161_order_cancellation_security_checks.sql` após as respectivas migrações.
+10. `20261160_manual_delivery_cancellation_compensation.sql` depois da 58.
+11. `20261161_secure_order_cancellation_rpc.sql` depois da 60; atualiza o cancelamento integral com verificação de permissão e sincronização de paradas pré-despacho.
+12. Implantar os frontends/JS revisados somente depois das migrações 60 e 61.
+13. `20261159_enforce_delivery_fee_quote.sql` por último, depois que a Edge Function e o frontend de checkout público estiverem publicados; esta continua sendo a migração final de enforcement.
+14. Executar as verificações `20261160_manual_delivery_cancellation_compensation_checks.sql` e `20261161_order_cancellation_security_checks.sql` após as respectivas migrações.
 
 A sequência final deve ser revalidada como um pacote antes de qualquer implantação. Não executar parcialmente em produção.
 
@@ -112,5 +113,5 @@ A sequência final deve ser revalidada como um pacote antes de qualquer implanta
 - O repositório não tem suíte de testes automatizados identificada nas auditorias anteriores.
 - Não foi possível executar PostgreSQL, testes reais de RPC, Supabase Edge Functions ou navegador integrado nesta rodada.
 - Parse estático de JavaScript não comprova comportamento de runtime.
-- A verificação lexical foi repetida nas nove migrações pendentes (45, 47, 49, 50, 53, 56, 58, 59 e 60): todas têm um BEGIN/COMMIT, aspas/delimitadores balanceados e parênteses fechados.
-- A migração 60 e as alterações de frontend ainda não estão implantadas.
+- A verificação lexical foi repetida nas dez migrações pendentes (45, 47, 49, 50, 53, 56, 58, 59, 60 e 61): todas têm um BEGIN/COMMIT, aspas/delimitadores balanceados e parênteses fechados.
+- As migrações 60/61 e as alterações de frontend ainda não estão implantadas.

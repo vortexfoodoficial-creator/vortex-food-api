@@ -401,12 +401,23 @@
     }
 
     function getCoupons() {
+      const activeStoreId = String(localStorage.getItem('vortex_active_store_id') || window.VORTEX_ACTIVE_STORE_ID || '');
+      const cacheStoreId = String(localStorage.getItem('vortex_coupons_catalog_store_id') || '');
       let saved = localStorage.getItem('vortex_coupons_catalog');
-      if (!saved) {
-        localStorage.setItem('vortex_coupons_catalog', JSON.stringify(defaultCoupons));
-        return defaultCoupons;
+
+      if (saved && activeStoreId && cacheStoreId === activeStoreId) {
+        try { return JSON.parse(saved); } catch (error) {}
       }
-      return JSON.parse(saved);
+
+      // Não reutiliza cupons de outro estabelecimento nem cache legado sem tenant.
+      if (saved && cacheStoreId !== activeStoreId) {
+        try {
+          localStorage.setItem('vortex_coupons_catalog_archive_' + (cacheStoreId || 'unscoped'), saved);
+        } catch (error) {}
+      }
+      localStorage.setItem('vortex_coupons_catalog', JSON.stringify(defaultCoupons));
+      if (activeStoreId) localStorage.setItem('vortex_coupons_catalog_store_id', activeStoreId);
+      return defaultCoupons;
     }
 
     async function syncCouponsToCloud() {

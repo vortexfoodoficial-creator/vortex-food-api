@@ -419,6 +419,7 @@ async function dbSaveSale(saleData) {
 
   try {
     let localHistory = JSON.parse(localStorage.getItem('vortex_sales_history')) || [];
+    localHistory = vortexScopeLocalRows('vortex_sales_history', localHistory, storeId);
     const idx = localHistory.findIndex(s => String(s.id) === String(record.id) && String(s.store_id || '') === String(storeId));
     if (idx >= 0) {
       // Reenvio idempotente confirma a existência, mas não pode reverter
@@ -519,7 +520,8 @@ async function dbSavePdvOrderAtomic(saleData, orderData, options = {}) {
 
   const markPending = (key, record, pending = true) => {
     try {
-      const rows = JSON.parse(localStorage.getItem(key) || '[]');
+      let rows = JSON.parse(localStorage.getItem(key) || '[]');
+      rows = vortexScopeLocalRows(key, rows, resolved.storeId);
       const index = rows.findIndex(row => String(row.id) === orderId && String(row.store_id || '') === String(resolved.storeId));
       if (index >= 0) rows[index] = { ...rows[index], store_id: resolved.storeId, cloudSyncPending: !!pending };
       else rows.unshift({ ...record, cloudSyncPending: !!pending });
@@ -832,6 +834,7 @@ async function dbSaveKdsOrderMinimal(orderData) {
   const { data, error } = await supabase.rpc('rpc_create_kds_order', { p_store_id: resolved.storeId, p_order: record });
   try {
     let localOrders = JSON.parse(localStorage.getItem('vortex_kds_orders')) || [];
+    localOrders = vortexScopeLocalRows('vortex_kds_orders', localOrders, resolved.storeId);
     const index = localOrders.findIndex(order => String(order.id) === String(record.id) && String(order.store_id || '') === String(resolved.storeId));
     if (index >= 0) localOrders[index] = { ...localOrders[index], store_id: resolved.storeId, cloudSyncPending: !!error };
     else localOrders.unshift({ ...record, cloudSyncPending: !!error });

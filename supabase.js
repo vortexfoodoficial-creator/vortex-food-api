@@ -1042,8 +1042,8 @@ async function dbCancelOrder(orderId, reason = 'Cancelado via operação') {
 
   if (supabase) {
     try {
-      // A RPC identifica a loja pelo vínculo autenticado e atualiza somente
-      // os registros correspondentes dentro dessa loja.
+      // A RPC recebe a loja ativa explicitamente e valida acesso/permissão no servidor.
+      // Assim o cancelamento continua isolado mesmo para contas com várias lojas.
       const { data, error } = await supabase.rpc('rpc_cancel_order', {
         p_store_id: resolved.storeId,
         p_order_id: String(orderId),

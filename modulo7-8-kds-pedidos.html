@@ -1421,10 +1421,15 @@
 
     window.onload = function() {
       // Não renderiza cache local antes de identificar o tenant e reconciliar a nuvem.
-      // Busca as configurações uma única vez; renderizações/polls não fazem RPC de settings.
-      loadStoreSettings();
       (async () => {
-        if (typeof vortexGetCurrentStoreId === 'function') await vortexGetCurrentStoreId();
+        const activeStoreId = typeof vortexGetCurrentStoreId === 'function' ? await vortexGetCurrentStoreId() : null;
+        if (!activeStoreId) {
+          localStorage.setItem('vortex_kds_orders','[]');
+          renderKds();
+          return;
+        }
+        loadStoreSettings();
+        // Busca as configurações uma única vez; renderizações/polls não fazem RPC de settings.
         if (typeof dbRetryPendingOrderSync === 'function') await dbRetryPendingOrderSync();
         await refreshKdsData();
         if (typeof dbRetryPendingStockConsumption === 'function') {

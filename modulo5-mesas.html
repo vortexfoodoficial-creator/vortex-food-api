@@ -1205,6 +1205,9 @@
       if (typeof dbRetryPendingOrderSync === 'function') {
         await dbRetryPendingOrderSync();
       }
+      if (typeof dbRetryPendingStockConsumption === 'function') {
+        await dbRetryPendingStockConsumption();
+      }
       const localTableCount = parseInt(localStorage.getItem('vortex_total_tables')) || 10;
       const tableCountResult = await dbSyncPublicTableCount(localTableCount);
       if (tableCountResult && !tableCountResult.error && Number.isInteger(tableCountResult.data)) {

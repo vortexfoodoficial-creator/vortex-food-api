@@ -554,6 +554,99 @@ async function dbSavePdvOrderAtomic(saleData, orderData, options = {}) {
   return { data, error: null, items: saleItems };
 }
 
+// Fecha comanda: venda, pedidos KDS e remoção do carrinho são atômicos no banco.
+async function dbCloseTableAtomic(saleData, tableNumber, orderIds, paymentMethod, cashGiven, changeValue) {
+  const supabase = getSupabase();
+  if (!supabase) return { data: null, error: new Error('Supabase não inicializado.') };
+  const resolved = await vortexResolveStoreIdForWrite();
+  if (resolved.error || !resolved.storeId) {
+    return { data: null, error: resolved.error || new Error('Estabelecimento ativo não identificado.') };
+  }
+  if (!Array.isArray(orderIds) || !orderIds.length) {
+    return { data: null, error: new Error('Nenhum pedido KDS vinculado à comanda.') };
+  }
+
+  const sourceItems = saleData.itemsAlreadyEnriched === true
+    ? (Array.isArray(saleData.items) ? saleData.items : [])
+    : await dbEnrichSaleItemsWithCosts(saleData.items);
+  const saleItems = sourceItems.map((item,index) => ({
+    ...item,
+    itemId: item.itemId || item.item_id || (String(saleData.id) + '_item_' + (index + 1))
+  }));
+  const method = String(paymentMethod || saleData.pay_method || saleData.payMethod || 'PIX');
+  const isCash = method.toLowerCase() === 'dinheiro';
+  const saleRecord = {
+    store_id: resolved.storeId,
+    id: String(saleData.id),
+    display_id: saleData.displayId ?? saleData.display_id ?? null,
+    date: saleData.date || new Date().toISOString().split('T')[0],
+    time: saleData.time || new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+    channel: saleData.channel || ('Mesa ' + String(tableNumber)),
+    client: saleData.client || ('Mesa ' + String(tableNumber)),
+    items: saleItems,
+    subtotal: Number(saleData.subtotal) || 0,
+    discount: Number(saleData.discount) || 0,
+    delivery_fee: Number(saleData.deliveryFee ?? saleData.delivery_fee ?? 0) || 0,
+    delivery_discount: Number(saleData.deliveryDiscount ?? saleData.delivery_discount ?? 0) || 0,
+    courier_due: saleData.courierDue ?? saleData.courier_due ?? null,
+    coupon_code: saleData.couponCode ?? saleData.coupon_code ?? null,
+    coupon_type: saleData.couponType ?? saleData.coupon_type ?? null,
+    promotion_id: saleData.promotionId ?? saleData.promotion_id ?? null,
+    promotion_name: saleData.promotionName ?? saleData.promotion_name ?? null,
+    total: Number(saleData.total) || 0,
+    pay_method: method,
+    paymethod: method,
+    status: saleData.status || 'finished',
+    financial_status: saleData.financialStatus || saleData.financial_status || 'paid',
+    customer_phone: saleData.customerPhone ?? saleData.customer_phone ?? null,
+    updated_at: new Date().toISOString()
+  };
+
+  const { data, error } = await supabase.rpc('rpc_close_table_atomic', {
+    p_store_id: resolved.storeId,
+    p_table_number: String(tableNumber),
+    p_sale: saleRecord,
+    p_order_ids: orderIds.map(id => String(id)),
+    p_payment_method: method,
+    p_cashgiven: isCash ? (Number(cashGiven) || 0) : 0,
+    p_change: isCash ? (Number(changeValue) || 0) : 0
+  });
+  if (error) return { data, error, items: saleItems };
+
+  // A confirmação do servidor libera os caches locais; não altera os dados
+  // financeiros se o mesmo fechamento estiver sendo repetido.
+  try {
+    const history = JSON.parse(localStorage.getItem('vortex_sales_history') || '[]');
+    const saleIndex = history.findIndex(row => String(row.id) === String(saleRecord.id));
+    if (saleIndex >= 0) history[saleIndex] = { ...history[saleIndex], cloudSyncPending: false };
+    else history.unshift({ ...saleRecord, cloudSyncPending: false });
+    localStorage.setItem('vortex_sales_history', JSON.stringify(history));
+  } catch (storageError) {}
+
+  try {
+    const orders = JSON.parse(localStorage.getItem('vortex_kds_orders') || '[]');
+    const ids = new Set(orderIds.map(id => String(id)));
+    orders.forEach(order => {
+      if (ids.has(String(order.id)) && /^Mesa\s/i.test(String(order.origin || '')) && order.status !== 'cancelled') {
+        order.status = 'finished';
+        order.payment = method;
+        order.payMethod = method;
+        order.paymethod = method;
+        order.pay_method = method;
+        order.cashgiven = isCash ? (Number(cashGiven) || 0) : 0;
+        order.cashGiven = order.cashgiven;
+        order.change = isCash ? (Number(changeValue) || 0) : 0;
+        order.changeValue = order.change;
+        order.cloudSyncPending = false;
+      }
+    });
+    localStorage.setItem('vortex_kds_orders', JSON.stringify(orders));
+  } catch (storageError) {}
+
+  await Promise.all([dbFetchSales(), dbFetchKdsOrders()]);
+  return { data, error: null, items: saleItems };
+}
+
 function vortexMarkFetchArraySource(items, cloudConfirmed) {
   const safeItems = Array.isArray(items) ? items : [];
   try { Object.defineProperty(safeItems, 'cloudConfirmed', { value: !!cloudConfirmed, configurable: true }); } catch (error) {}

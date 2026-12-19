@@ -16,6 +16,14 @@ BEGIN
     RAISE EXCEPTION 'FALHA: rpc_cancel_order não valida permissões no servidor.';
   END IF;
 
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_proc
+    WHERE oid=to_regprocedure('public.rpc_cancel_order(text,text)')
+      AND prosecdef
+  ) THEN
+    RAISE EXCEPTION 'FALHA: rpc_cancel_order precisa executar como SECURITY DEFINER com permissões validadas internamente.';
+  END IF;
+
   IF position('order_cancelled_before_dispatch' IN v_source)=0 THEN
     RAISE EXCEPTION 'FALHA: cancelamento antes da saída não sincroniza a parada da rota.';
   END IF;

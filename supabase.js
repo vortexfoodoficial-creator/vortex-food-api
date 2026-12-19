@@ -1880,6 +1880,10 @@ async function dbSaveStoreDocument(documentKey, documentData) {
     p_document_key: String(documentKey),
     p_data: documentData
   });
+  if (!error) {
+    const safeKey = String(documentKey).replace(/[^a-z0-9_-]/gi,'_');
+    localStorage.setItem('vortex_store_document_' + safeKey + '_store_id', String(storeId));
+  }
   return { data, error };
 }
 
@@ -1891,6 +1895,8 @@ async function dbFetchStoreDocument(documentKey) {
     p_document_key: String(documentKey)
   });
   if (error) return null;
+  const safeKey = String(documentKey).replace(/[^a-z0-9_-]/gi,'_');
+  localStorage.setItem('vortex_store_document_' + safeKey + '_store_id', String(storeId));
   return data;
 }
 

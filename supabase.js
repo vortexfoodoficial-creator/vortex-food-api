@@ -745,13 +745,13 @@ async function dbRetryPendingOrderSync() {
         ['new','received'].includes(String(order.status || 'new').toLowerCase());
       if (isPdvPair) {
         tasks.push(dbSavePdvOrderAtomic(
-          { ...sale, itemsAlreadyEnriched: true },
+          { ...sale, itemsAlreadyEnriched: false },
           order,
           { skipRefresh: true }
         ));
       } else {
         if (sale && sale.cloudSyncPending === true) {
-          tasks.push(dbSaveSale({ ...sale, itemsAlreadyEnriched: true }));
+          tasks.push(dbSaveSale({ ...sale, itemsAlreadyEnriched: false }));
         }
         if (order && order.cloudSyncPending === true) {
           tasks.push(dbSaveKdsOrderMinimal(order));

@@ -190,6 +190,7 @@ BEGIN
 
     UPDATE public.vortex_sales_history
     SET items=v_sale_items,
+        status=CASE WHEN jsonb_array_length(v_sale_items)=0 THEN 'cancelled' ELSE status END,
         subtotal=v_sale_subtotal,
         discount=v_sale_discount,
         delivery_discount=v_sale_delivery_discount,

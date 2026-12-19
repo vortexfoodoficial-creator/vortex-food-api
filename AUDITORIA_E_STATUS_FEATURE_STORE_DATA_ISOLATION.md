@@ -104,10 +104,10 @@
 ## Verificações feitas nesta rodada
 
 - Branch confirmada: `feature/store-data-isolation`.
-- HEAD da branch feature: atualizado no GitHub após as alterações de sincronização; confirmar o SHA no fechamento desta auditoria.
+- HEAD da branch feature: verificar o SHA diretamente na branch `feature/store-data-isolation` após este commit de documentação.
 - `main` permaneceu em `4e2226d75275813753b1d63063ff076f9c811b08`.
-- Comparação GitHub antes desta atualização documental: branch feature divergente, 1436 commits à frente e 3 atrás de main. Não sincronizar sem autorização.
-- Sintaxe JavaScript: `supabase.js`, `cliente-delivery.html`, `cliente-entrega.html`, `cliente-mesa.html`, `modulo3-pdv.html`, `modulo5-mesas.html`, `modulo7-8-kds-pedidos.html`, `modulo12-estoque.html`, `modulo-cupons.html`, `modulo21-delivery.html`, `modulo22-motoboy.html`, `modulo15-financeiro.html` e `modulo10-relatorios.html` passaram no parse estático (revalidar após a última alteração).
+- Comparação GitHub após as alterações de implementação e antes deste commit documental: branch feature divergente, 1561 commits à frente e 3 atrás de main; este commit deve elevar o ahead para 1562. Não sincronizar sem autorização.
+- Sintaxe JavaScript: `supabase.js`, `cliente-delivery.html`, `cliente-entrega.html`, `cliente-mesa.html`, `modulo3-pdv.html`, `modulo5-mesas.html`, `modulo7-8-kds-pedidos.html`, `modulo12-estoque.html`, `modulo-cupons.html`, `modulo21-delivery.html` e `modulo15-financeiro.html` e `modulo10-relatorios.html` passaram no parse estático após as últimas alterações.
 - As 17 migrações pendentes (45, 47, 49, 50, 53, 56, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67 e 68) passaram na verificação lexical de aspas, delimitadores dollar-quote e parênteses; os 9 scripts de verificação (60–68) também passaram.
 - Não há execução PostgreSQL disponível nesta auditoria; a migração ainda precisa de validação em ambiente Supabase de teste.
 - Nenhuma migração foi aplicada; nenhuma Edge Function ou frontend foi implantado.

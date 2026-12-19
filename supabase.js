@@ -862,10 +862,10 @@ async function dbRetryPendingOrderSync() {
     let sales = [], orders = [];
     try { sales = JSON.parse(localStorage.getItem('vortex_sales_history') || '[]'); } catch (error) {}
     try { orders = JSON.parse(localStorage.getItem('vortex_kds_orders') || '[]'); } catch (error) {}
-    const allSales = Array.isArray(sales) ? sales : [];
-    const allOrders = Array.isArray(orders) ? orders : [];
-    const pendingSales = allSales.filter(row => row && row.id && row.cloudSyncPending === true);
-    const pendingOrders = allOrders.filter(row => row && row.id && row.cloudSyncPending === true);
+    const allSales = vortexScopeLocalRows('vortex_sales_history', Array.isArray(sales) ? sales : [], storeId);
+    const allOrders = vortexScopeLocalRows('vortex_kds_orders', Array.isArray(orders) ? orders : [], storeId);
+    const pendingSales = allSales.filter(row => row && row.id && row.cloudSyncPending === true && String(row.store_id || '') === String(storeId));
+    const pendingOrders = allOrders.filter(row => row && row.id && row.cloudSyncPending === true && String(row.store_id || '') === String(storeId));
     const pendingIds = new Set([
       ...pendingSales.map(row => String(row.id)),
       ...pendingOrders.map(row => String(row.id))

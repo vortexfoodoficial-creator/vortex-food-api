@@ -871,6 +871,23 @@ async function dbMarkDeliveryCourierPaymentPaid(stopId, paymentMethod, paymentRe
   });
 }
 
+async function dbRegisterDeliveryCourierCompensation(routeId, orderId, amount, notes) {
+  const storeId = await vortexGetCurrentStoreId();
+  if (!storeId) return { data: null, error: new Error('Estabelecimento ativo não identificado.') };
+  if (!routeId || !orderId) return { data: null, error: new Error('Rota ou pedido não identificado.') };
+  const value = Number(amount);
+  if (!Number.isFinite(value) || value < 0 || value > 10000) {
+    return { data: null, error: new Error('Informe uma compensação entre R$ 0,00 e R$ 10.000,00.') };
+  }
+  return await vortexDeliveryRpc('rpc_register_delivery_courier_compensation', {
+    p_store_id: storeId,
+    p_route_id: String(routeId),
+    p_order_id: String(orderId),
+    p_amount: Math.round(value * 100) / 100,
+    p_notes: String(notes || '')
+  });
+}
+
 async function dbGetDeliveryCourierPaymentRules() {
   const storeId = await vortexGetCurrentStoreId();
   if (!storeId) return { data: null, error: new Error('Estabelecimento ativo não identificado.') };
@@ -907,6 +924,7 @@ window.VortexDelivery = {
   fetchCourierEarnings: dbGetDeliveryCourierEarnings,
   recoverPendingCourierPayouts: dbRecoverPendingDeliveryCourierPayouts,
   markCourierPaymentPaid: dbMarkDeliveryCourierPaymentPaid,
+  registerCancellationCompensation: dbRegisterDeliveryCourierCompensation,
 };
 
 async function dbFetchKdsOrders() {

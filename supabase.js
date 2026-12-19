@@ -576,6 +576,64 @@ async function dbSaveKdsOrderMinimal(orderData) {
   return { data, error };
 }
 
+let vortexPendingOrderSyncPromise = null;
+
+// Reconcilia gravações cujo navegador perdeu a resposta. Os RPCs de criação
+// são idempotentes; a nuvem é consultada antes e depois para não sobrescrever
+// alterações mais recentes de status/itens com o payload inicial em cache.
+async function dbRetryPendingOrderSync() {
+  if (vortexPendingOrderSyncPromise) return await vortexPendingOrderSyncPromise;
+  vortexPendingOrderSyncPromise = (async () => {
+    const supabase = getSupabase();
+    const storeId = await vortexGetCurrentStoreId();
+    if (!supabase || !storeId) return { attempted: 0, synced: 0, failed: 0, skipped: true };
+
+    try {
+      await Promise.all([
+        typeof dbFetchSales === 'function' ? dbFetchSales() : Promise.resolve([]),
+        typeof dbFetchKdsOrders === 'function' ? dbFetchKdsOrders() : Promise.resolve([])
+      ]);
+    } catch (error) {
+      console.warn('Não foi possível reconciliar o cache antes da tentativa de sincronização.', error);
+    }
+
+    let sales = [], orders = [];
+    try { sales = JSON.parse(localStorage.getItem('vortex_sales_history') || '[]'); } catch (error) {}
+    try { orders = JSON.parse(localStorage.getItem('vortex_kds_orders') || '[]'); } catch (error) {}
+    const pendingSales = (Array.isArray(sales) ? sales : []).filter(row => row && row.id && row.cloudSyncPending === true);
+    const pendingOrders = (Array.isArray(orders) ? orders : []).filter(row => row && row.id && row.cloudSyncPending === true);
+    const tasks = [
+      ...pendingSales.map(row => dbSaveSale({ ...row, itemsAlreadyEnriched: true })),
+      ...pendingOrders.map(row => dbSaveKdsOrderMinimal(row))
+    ];
+    if (!tasks.length) return { attempted: 0, synced: 0, failed: 0 };
+
+    const results = await Promise.all(tasks.map(task => Promise.resolve(task).catch(error => ({ error }))));
+    const failed = results.filter(result => !result || result.error).length;
+    const synced = results.length - failed;
+
+    // Atualiza caches com a versão confirmada do banco após os reenvios.
+    try {
+      await Promise.all([
+        typeof dbFetchSales === 'function' ? dbFetchSales() : Promise.resolve([]),
+        typeof dbFetchKdsOrders === 'function' ? dbFetchKdsOrders() : Promise.resolve([])
+      ]);
+    } catch (error) {
+      console.warn('A gravação foi tentada, mas a atualização final do cache ficou pendente.', error);
+    }
+
+    if (failed) console.warn('Ainda existem registros aguardando sincronização com o Supabase.', { attempted: results.length, synced, failed });
+    else console.info('Registros locais pendentes sincronizados com o Supabase.', { attempted: results.length, synced });
+    return { attempted: results.length, synced, failed };
+  })();
+
+  try {
+    return await vortexPendingOrderSyncPromise;
+  } finally {
+    vortexPendingOrderSyncPromise = null;
+  }
+}
+
 async function dbUpdateKdsOrder(orderId, updates) {
   const supabase = getSupabase();
   if (!supabase) return { data: null, error: new Error('Supabase não inicializado.') };

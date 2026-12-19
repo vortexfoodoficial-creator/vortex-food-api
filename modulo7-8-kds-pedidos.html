@@ -1423,7 +1423,11 @@
       renderKds();
       // Busca as configurações uma única vez; renderizações/polls não fazem RPC de settings.
       loadStoreSettings();
-      refreshKdsData();
+      if (typeof dbRetryPendingOrderSync === 'function') {
+        dbRetryPendingOrderSync().finally(() => refreshKdsData());
+      } else {
+        refreshKdsData();
+      }
     };
   </script>
 </body>

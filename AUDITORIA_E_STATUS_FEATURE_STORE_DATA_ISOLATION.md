@@ -55,7 +55,7 @@
 9. `supabase/verification/20261160_manual_delivery_cancellation_compensation_checks.sql`
    - Adiciona verificações pós-implantação de colunas, índice de idempotência, permissões, RLS, SECURITY DEFINER e trigger de reversão de cupons/promoções.
 10. `supabase/preflight_delivery_promotions.sql`
-   - Atualiza o escopo da pré-verificação para cobrir também a migração 62.
+   - Atualiza o escopo da pré-verificação para cobrir também a migração 63; inclui definição de `rpc_get_kds_orders` e auditoria de idempotência de estoque.
 11. `supabase/migrations/20261161_secure_order_cancellation_rpc.sql`
    - Substitui a autorização baseada em associação a uma única loja por `p_store_id` explícito e valida `vortex_user_has_store_access` e permissões específicas no servidor.
    - Sincroniza KDS e histórico mesmo se apenas um deles já estava cancelado.
@@ -66,6 +66,10 @@
    - Sincroniza `payment`, `paymethod` e `pay_method` e cria a RPC transacional `rpc_create_pdv_order_atomic`, que grava venda e KDS na mesma transação.
 14. `supabase/verification/20261162_pdv_kds_atomic_checks.sql`
    - Verifica a RPC atômica, permissões e aliases de pagamento no KDS.
+15. `supabase/migrations/20261163_enforce_stock_movement_idempotency.sql`
+   - Garante índice único por loja/chave de idempotência; interrompe a migração se houver duplicidades, sem apagar dados.
+16. `supabase/verification/20261163_stock_idempotency_checks.sql`
+   - Verifica índice, RPC segura de consumo de estoque e permissões.
 
 ## Verificações feitas nesta rodada
 
@@ -91,9 +95,10 @@
 9. `20261160_manual_delivery_cancellation_compensation.sql` depois da 58.
 10. `20261161_secure_order_cancellation_rpc.sql` depois da 60; atualiza o cancelamento integral com verificação de permissão e sincronização de paradas pré-despacho.
 11. `20261162_sync_kds_payment_aliases.sql` depois da 61; sincroniza aliases de pagamento e cria a RPC transacional PDV+KDS.
-12. Implantar os frontends/JS revisados somente depois das migrações 60, 61 e 62.
-13. `20261159_enforce_delivery_fee_quote.sql` por último, depois que a Edge Function e o frontend de checkout público estiverem publicados; esta continua sendo a migração final de enforcement.
-14. Executar as verificações `20261160_manual_delivery_cancellation_compensation_checks.sql`, `20261161_order_cancellation_security_checks.sql` e `20261162_pdv_kds_atomic_checks.sql` após as respectivas migrações.
+12. `20261163_enforce_stock_movement_idempotency.sql` depois da 62; exige índice idempotente de estoque sem apagar duplicidades.
+13. Implantar os frontends/JS revisados somente depois das migrações 60, 61, 62 e 63.
+14. `20261159_enforce_delivery_fee_quote.sql` por último, depois que a Edge Function e o frontend de checkout público estiverem publicados; esta continua sendo a migração final de enforcement.
+15. Executar as verificações `20261160_manual_delivery_cancellation_compensation_checks.sql`, `20261161_order_cancellation_security_checks.sql`, `20261162_pdv_kds_atomic_checks.sql` e `20261163_stock_idempotency_checks.sql` após as respectivas migrações.
 
 A sequência final deve ser revalidada como um pacote antes de qualquer implantação. Não executar parcialmente em produção.
 

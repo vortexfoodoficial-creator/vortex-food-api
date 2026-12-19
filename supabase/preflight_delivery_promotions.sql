@@ -118,6 +118,8 @@ JOIN pg_namespace n ON n.oid=p.pronamespace
 WHERE n.nspname='public'
   AND p.proname IN (
     'rpc_consume_stock_for_order_secure',
+    'rpc_adjust_stock_item',
+    'rpc_save_stock_items',
     'rpc_get_kds_orders',
     'rpc_create_pdv_order_atomic'
   )
@@ -129,3 +131,10 @@ SELECT p.oid::regprocedure AS function_signature, pg_get_functiondef(p.oid) AS d
 FROM pg_proc p
 JOIN pg_namespace n ON n.oid=p.pronamespace
 WHERE n.nspname='public' AND p.proname='rpc_get_kds_orders';
+
+-- Definição da RPC de cadastro de estoque: confirma que alteração de saldo
+-- está restrita ao fluxo de movimento auditável.
+SELECT p.oid::regprocedure AS function_signature, pg_get_functiondef(p.oid) AS definition
+FROM pg_proc p
+JOIN pg_namespace n ON n.oid=p.pronamespace
+WHERE n.nspname='public' AND p.proname='rpc_save_stock_items';

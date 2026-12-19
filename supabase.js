@@ -698,7 +698,10 @@ function vortexScopeLocalRows(cacheKey, rows, storeId) {
 async function dbFetchSales() {
   const supabase = getSupabase();
   const storeId = await vortexGetCurrentStoreId();
-  if (!storeId) return vortexMarkFetchArraySource([], false);
+  if (!storeId) {
+    try { localStorage.setItem('vortex_sales_history','[]'); localStorage.removeItem('vortex_sales_history_store_id'); } catch (storageError) {}
+    return vortexMarkFetchArraySource([], false);
+  }
   if (!supabase) {
     let cached = [];
     try { cached = JSON.parse(localStorage.getItem('vortex_sales_history') || '[]'); } catch (error) {}
@@ -1723,6 +1726,7 @@ async function dbSaveFinancialEntry(entryData) {
     value: parseFloat(entryData.value) || 0,
     date: entryData.date || new Date().toISOString().split('T')[0]
   }]);
+  if (!error) localStorage.setItem('vortex_financial_entries_store_id', String(storeId));
   return { data, error };
 }
 
@@ -1747,12 +1751,27 @@ async function dbSaveCashFinancialEntry(entryData, shiftId, movementData) {
 async function dbFetchFinancialEntries() {
   const supabase = getSupabase();
   const storeId = await vortexGetCurrentStoreId();
-  if (!storeId) return vortexMarkFetchArraySource([], false);
-  if (!supabase) return vortexMarkFetchArraySource(JSON.parse(localStorage.getItem('vortex_financial_entries')) || [], false);
+  if (!storeId) {
+    try { localStorage.setItem('vortex_financial_entries','[]'); localStorage.removeItem('vortex_financial_entries_store_id'); } catch (storageError) {}
+    return vortexMarkFetchArraySource([], false);
+  }
+  const cacheStoreId = localStorage.getItem('vortex_financial_entries_store_id');
+  let localEntries = [];
+  try { localEntries = JSON.parse(localStorage.getItem('vortex_financial_entries') || '[]') || []; } catch (storageError) {}
+  if (!supabase || cacheStoreId !== String(storeId)) {
+    if (cacheStoreId !== String(storeId) && localEntries.length) {
+      try { localStorage.setItem('vortex_financial_entries_archive_' + (cacheStoreId || 'unscoped'), JSON.stringify(localEntries)); } catch (storageError) {}
+      localEntries = [];
+    }
+    return vortexMarkFetchArraySource(localEntries, false);
+  }
   const { data, error } = await supabase.from('vortex_financial').select('*').eq('store_id', storeId);
-  if (error) return vortexMarkFetchArraySource(JSON.parse(localStorage.getItem('vortex_financial_entries')) || [], false);
+  if (error) return vortexMarkFetchArraySource(localEntries, false);
   const entries = vortexMarkFetchArraySource(Array.isArray(data) ? data : [], true);
-  try { localStorage.setItem('vortex_financial_entries', JSON.stringify(entries)); } catch (storageError) {}
+  try {
+    localStorage.setItem('vortex_financial_entries', JSON.stringify(entries));
+    localStorage.setItem('vortex_financial_entries_store_id', String(storeId));
+  } catch (storageError) {}
   return entries;
 }
 

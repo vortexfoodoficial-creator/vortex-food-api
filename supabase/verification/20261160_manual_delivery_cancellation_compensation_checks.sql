@@ -20,6 +20,10 @@ BEGIN
     RAISE EXCEPTION 'FALHA: vortex_delivery_courier_ledger.entry_at ausente.';
   END IF;
 
+  IF position('already_registered' IN pg_get_functiondef(to_regprocedure('public.rpc_register_delivery_courier_compensation(uuid,uuid,text,numeric,text)')))=0 THEN
+    RAISE EXCEPTION 'FALHA: reenvios da decisão de compensação não são idempotentes.';
+  END IF;
+
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
     WHERE table_schema='public' AND table_name='vortex_delivery_courier_ledger'

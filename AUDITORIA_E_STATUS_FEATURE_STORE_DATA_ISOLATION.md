@@ -34,6 +34,7 @@
 
 2. `supabase.js`
    - Expõe a nova RPC por `window.VortexDelivery.registerCancellationCompensation`.
+   - Passa explicitamente o `store_id` ao cancelar pedido, evitando depender de usuário associado a uma única loja.
 
 3. `modulo21-delivery.html`
    - Adiciona ação para o gestor registrar a decisão quando o pedido cancelado ainda estiver em uma parada de rota iniciada.
@@ -43,13 +44,20 @@
 5. `modulo15-financeiro.html` e `modulo10-relatorios.html`
    - Continuam somando o mesmo ledger de remuneração, agora incluindo compensações; os rótulos deixam isso explícito.
 6. `20261156_public_delivery_fee_quote_checkout.sql`
-   - Corrigida uma dependência ausente: cria `vortex_sales_history.public_request_id` e índice único por loja, permitindo que o checkout público sincronize a chave de idempotência entre KDS e histórico de vendas.
+   - Corrigida uma dependência ausente: cria `vortex_sales_history.public_request_id` e índice único por loja.
+   - Persiste a mesma chave de idempotência no histórico de vendas tanto no primeiro envio quanto no reenvio idempotente.
 7. `20261158_fix_delivery_item_cancellation_financials.sql`
    - Quando todos os itens são concedidos (`waive`), o histórico de vendas também passa a receber `status='cancelled'`; itens mantidos como cobrados (`charge`) continuam preservados na venda.
 8. `supabase/verification/20261160_manual_delivery_cancellation_compensation_checks.sql`
    - Adiciona verificações pós-implantação de colunas, índice de idempotência, permissões, RLS, SECURITY DEFINER e trigger de reversão de cupons/promoções.
 9. `supabase/preflight_delivery_promotions.sql`
-   - Atualiza o escopo da pré-verificação para cobrir também a migração 60.
+   - Atualiza o escopo da pré-verificação para cobrir também a migração 61.
+10. `supabase/migrations/20261161_secure_order_cancellation_rpc.sql`
+   - Substitui a autorização baseada em associação a uma única loja por `p_store_id` explícito e valida `vortex_user_has_store_access` e permissões específicas no servidor.
+   - Sincroniza KDS e histórico mesmo se apenas um deles já estava cancelado.
+   - Antes da saída, cancela a parada e libera a rota/entregador quando apropriado; depois da saída, mantém a parada para decisão manual de compensação.
+11. `supabase/verification/20261161_order_cancellation_security_checks.sql`
+   - Confere assinatura com `store_id`, SECURITY DEFINER, validação de permissão e revogação da assinatura antiga.
 
 ## Verificações feitas nesta rodada
 
@@ -96,15 +104,15 @@ A sequência final deve ser revalidada como um pacote antes de qualquer implanta
 ## Pontos de auditoria ainda abertos
 
 - [ ] Validar a migração 60 em PostgreSQL/Supabase de teste, inclusive permissões, concorrência, duplicidade e fechamento de rota.
-- [ ] Confirmar que a consulta da central de rotas retorna `order_status` e que a UI exibe a ação somente para pedido realmente cancelado após saída.
+- [x] Confirmado: a consulta da central de rotas retorna `order_status`, e a UI exibe a ação somente quando a rota já saiu e o pedido está cancelado.
 - [ ] Conferir o comportamento se a rota for transferida antes da decisão de compensação: garantir que o motoboy correto receba o lançamento.
-- [ ] Auditar a sincronização do cancelamento integral entre KDS e sales_history, distinguindo itens cobrados (`charge`) de itens concedidos (`waive`).
+- [x] Corrigida a sincronização do cancelamento integral entre KDS e sales_history, distinguindo itens cobrados (`charge`) de itens concedidos (`waive`); ainda falta teste transacional real.
 - [ ] Conferir estoque, eventos de item, descontos e redemptions após cancelamento parcial/integral.
 - [ ] Validar o fluxo completo de checkout público: orçamento de entrega, hash/expiração/uso único, RPC, KDS, sales_history e ledger de desconto.
 - [ ] Validar o fluxo manual de delivery e a integração do quote com a RPC.
 - [ ] Auditar PDV, mesas/comandas, KDS e vendas para evitar gravação duplicada e divergência local/cloud.
 - [ ] Auditar Financeiro, DRE, fechamento de caixa, contas e relatórios para confirmar origem e exclusão/inclusão correta de cancelamentos e compensações.
-- [ ] Revisar isolamento multi-loja, RLS, SECURITY DEFINER, grants e permissões em todas as RPCs novas/alteradas.
+- [ ] Revisar isolamento multi-loja, RLS, SECURITY DEFINER, grants e permissões em todas as RPCs novas/alteradas; a RPC de cancelamento integral já recebeu `store_id` explícito e validação server-side.
 - [ ] Rodar testes de integração para idempotência, concorrência, rollback e sincronização entre módulos.
 - [ ] Fazer checklist de implantação, com backups e verificações antes/depois, somente quando autorizado.
 

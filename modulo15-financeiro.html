@@ -1132,6 +1132,7 @@ function formatFloatToCurrency(num) {
     }, 1000);
 
     window.onload = async function() {
+      if (typeof vortexGetCurrentStoreId === 'function') await vortexGetCurrentStoreId();
       applyTheme();
       setQuickFilter('today');
       await loadFinancialData();

@@ -440,20 +440,22 @@
 
     function getStockItems() {
       try {
+        const activeStoreId = String(localStorage.getItem('vortex_active_store_id') || window.VORTEX_ACTIVE_STORE_ID || '');
+        const cacheStoreId = String(localStorage.getItem('vortex_stock_items_store_id') || '');
+        if (!activeStoreId || cacheStoreId !== activeStoreId) return [];
         const saved = localStorage.getItem('vortex_stock_items');
-        if (!saved) {
-          localStorage.setItem('vortex_stock_items', JSON.stringify(defaultStockItems));
-          return [...defaultStockItems];
-        }
-        const parsed = JSON.parse(saved);
-        return Array.isArray(parsed) ? parsed : [...defaultStockItems];
+        const parsed = saved ? JSON.parse(saved) : [];
+        return Array.isArray(parsed) ? parsed : [];
       } catch (error) {
-        return [...defaultStockItems];
+        return [];
       }
     }
 
     function getStockMovements() {
       try {
+        const activeStoreId = String(localStorage.getItem('vortex_active_store_id') || window.VORTEX_ACTIVE_STORE_ID || '');
+        const cacheStoreId = String(localStorage.getItem('vortex_stock_movements_store_id') || '');
+        if (!activeStoreId || cacheStoreId !== activeStoreId) return [];
         const saved = localStorage.getItem('vortex_stock_movements');
         const parsed = saved ? JSON.parse(saved) : [];
         return Array.isArray(parsed) ? parsed : [];
@@ -480,6 +482,8 @@
         const cloudMovements = await dbFetchStockMovements();
         if (Array.isArray(cloudMovements)) {
           localStorage.setItem('vortex_stock_movements', JSON.stringify(cloudMovements));
+          const activeStoreId = String(localStorage.getItem('vortex_active_store_id') || window.VORTEX_ACTIVE_STORE_ID || '');
+          if (activeStoreId) localStorage.setItem('vortex_stock_movements_store_id', activeStoreId);
           return true;
         }
       } catch (error) {
@@ -523,6 +527,8 @@
           const cloudStock = await dbFetchStock();
           if (Array.isArray(cloudStock)) {
             localStorage.setItem('vortex_stock_items', JSON.stringify(cloudStock));
+            const activeStoreId = String(localStorage.getItem('vortex_active_store_id') || window.VORTEX_ACTIVE_STORE_ID || '');
+            if (activeStoreId) localStorage.setItem('vortex_stock_items_store_id', activeStoreId);
             return true;
           }
         } catch (error) {
@@ -884,6 +890,13 @@
       if (window.VortexAuth && typeof window.VortexAuth.getCurrentStoreContext === 'function') {
         const context = await window.VortexAuth.getCurrentStoreContext();
         if (context.error) { showNoticeModal('Acesso não validado', context.error.message || 'Não foi possível validar sua conta.', '🔒'); return; }
+      }
+      const activeStoreId = typeof vortexGetCurrentStoreId === 'function' ? await vortexGetCurrentStoreId() : null;
+      if (!activeStoreId) {
+        localStorage.setItem('vortex_stock_items','[]');
+        localStorage.setItem('vortex_stock_movements','[]');
+        renderStockTable();
+        return;
       }
       loadStoreSettings();
       const permissions = window.VORTEX_AUTH_CONTEXT?.permissions || [];
